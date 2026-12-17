@@ -233,12 +233,12 @@ function add(){
    <div class="shots">${[['photo','Лицевая сторона','photo_url'],['photo2','Сторона с датой','photo2_url']].map(([k,t,u])=>{ const src=d[k]||d[u]; return `<button class="shot${src?' has':''}" data-shot="${k}"${edit?' disabled':''}>${src?`<img src="${esc(src)}" alt="${t}">`:'<span class="cam">+</span>'}<span class="cap">${src?(edit?t:t+' · переснять'):t}</span></button>` }).join('')}</div>
    <label>Название (необязательно)<input id="nm" value="${esc(d.name)}" placeholder="Кефир 2,5% 1 л"></label>
    ${S.stores.length>1&&!edit?`<label>Филиал<select id="sst">${S.stores.map(s=>`<option value="${esc(s.id)}"${s.id===d.store?' selected':''}>${esc(s.name)}</option>`).join('')}</select></label>`:''}
-   <label>Количество</label>
+   <label>Количество *</label>
    <div class="qty"><button class="nb" id="qm" aria-label="Меньше">−</button><input id="qt" inputmode="decimal" value="${esc(d.qty??'')}" placeholder="0" aria-label="Количество"><button class="nb" id="qp" aria-label="Больше">+</button>
     <div class="chips">${['шт','кг','л','уп'].map(u=>`<button class="chip${(d.unit||'шт')===u?' on':''}" data-u="${u}">${u}</button>`).join('')}</div></div>
-   <label>Годен до</label>
+   <label>Годен до *</label>
    <button class="datebtn${d.exp?' set':''}" id="exb">${d.exp?`<b class="big">${fmt(d.exp)} ${d.exp.slice(0,4)}</b><span>${n<0?'срок истёк':n===0?'последний день — сегодня':'через '+n+' дн.'}</span>`:'<b>Выбрать дату</b><span>откроется календарь</span>'}</button>
-   <label>Когда напомнить</label>
+   <label>Когда напомнить *</label>
    <div style="display:grid;gap:6px">${d.rem.map((r,k)=>`<div class="row"><span class="grow"><b>${remLabel(r)}</b><span class="sub">${r.d===d.exp?'последний день':d.exp?'за '+diff(d.exp,r.d)+' дн. до конца срока':''}</span></span><button class="chip" data-ed="${k}">Изменить</button><button class="chip" data-x="${k}" aria-label="Удалить напоминание">✕</button></div>`).join('') || `<div class="sub">${d.exp?'Напоминаний нет. Товар появится только в утренней сводке, когда срок истечёт.':'Сначала выберите срок годности.'}</div>`}</div>
    ${quick.length?`<div class="chips">${quick.map(([k,t])=>`<button class="chip" data-qr="${k}">+ ${t}</button>`).join('')}</div>`:''}
    <button class="chip" id="addr" style="justify-self:start;min-height:44px">+ Выбрать дату и время</button>
@@ -261,6 +261,7 @@ function add(){
     if (!edit && !d.photo2) return $('#err').textContent = 'Сфотографируйте сторону с датой';
     if (!d.exp) return $('#err').textContent = 'Выберите срок годности';
     if (!d.qty || !(Number(String(d.qty).replace(',','.'))>0)) return $('#err').textContent = 'Укажите количество';
+    if (!d.rem.length) return $('#err').textContent = 'Добавьте хотя бы одно напоминание: когда напомнить';
     $('#save').disabled = true; $('#save').textContent = 'Сохраняю…';
     const remind_at = d.rem.map(atISO);
     try{
