@@ -203,6 +203,17 @@ function calendar(box, sel, min, max, pick){
   draw();
 }
 const atISO = r => `${r.d}T${r.t}:00+05:00`;
+// Напоминание по умолчанию: молочка — за 3 дня, остальное — за 2 дня до срока, в 23:30.
+// Если это время уже прошло — сегодня в 23:30, а если и оно прошло — через 5 минут.
+const isDairy = t => /молоч/i.test(t||'');
+function autoRem(d){
+  if (!d.exp) return null;
+  const days = isDairy(d.tag) ? 3 : 2;
+  let r = {d: addD(d.exp, -days), t:'23:30', auto:days};
+  if (Date.parse(atISO(r)) <= Date.now()) r = {d:S.today, t:'23:30', auto:days, late:1};
+  if (Date.parse(atISO(r)) <= Date.now()) { const x = new Date(Date.now() + 5*60e3 + 5*3600e3); r = {d:x.toISOString().slice(0,10), t:x.toISOString().slice(11,16), auto:days, late:1}; }
+  return r;
+}
 const fromISO = iso => { const x = new Date(Date.parse(iso) + 5*3600e3).toISOString(); return {d:x.slice(0,10), t:x.slice(11,16)} };
 const remLabel = r => `${fmt(r.d)}, ${r.t}`;
 
@@ -263,6 +274,8 @@ function pickRem(exp, init, done){
 function add(){
   S.draft = S.draft || {photo:null, photo2:null, name:'', tag:S.tag||'', exp:'', rem:[], store: S.store || (S.stores[0]||{}).id};
   const d = S.draft, edit = !!d.id;
+  if (edit && d.remManual === undefined) d.remManual = true;
+  if (!d.remManual && d.exp) { const a = autoRem(d); d.rem = a ? [a] : []; }
   const n = d.exp ? diff(d.exp, S.today) : null;
   d.rem.sort((a,b)=>atISO(a)<atISO(b)?-1:1);
   view(`<div class="pad">
@@ -277,19 +290,19 @@ function add(){
    <label>Годен до *</label>
    <button class="datebtn${d.exp?' set':''}" id="exb">${d.exp?`<b class="big">${fmt(d.exp)} ${d.exp.slice(0,4)}</b><span>${n<0?'срок истёк':n===0?'последний день — сегодня':'через '+n+' дн.'}</span>`:'<b>Выбрать дату</b><span>откроется календарь</span>'}</button>
    <label>Когда напомнить *</label>
-   <button class="datebtn${d.rem[0]?' set':''}" id="remb">${d.rem[0]?`<b class="big">${fmt(d.rem[0].d)}, ${d.rem[0].t}</b><span>потом каждые 10 мин, пока не уберут</span>`:'<b>Выбрать дату и время</b><span>календарь и время</span>'}</button>
+   <button class="datebtn${d.rem[0]?' set':''}" id="remb">${d.rem[0]?`<b class="big">${fmt(d.rem[0].d)}, ${d.rem[0].t}</b><span>${d.rem[0].auto?(d.rem[0].late?`авто: до срока меньше ${d.rem[0].auto} дн., напомню сегодня · `:`авто: за ${d.rem[0].auto} дня до срока${isDairy(d.tag)?' (молочка)':''} · `):''}потом каждые 10 мин, пока не уберут</span>`:'<b>Выбрать дату и время</b><span>календарь и время</span>'}</button>
    <p class="err" id="err"></p>
   </div>
   <div class="bar"><button class="blue" id="save">Сохранить</button></div>`);
   const keep = () => { d.name = $('#nm').value; d.qty = $('#qt').value.trim(); if($('#sst')) d.store=$('#sst').value };
   const step = k => { const v = Number(String($('#qt').value).replace(',','.'))||0, st = (d.unit==='кг'||d.unit==='л') ? .5 : 1; $('#qt').value = String(Math.max(0, Math.round((v+k*st)*1000)/1000)).replace('.',','); keep() };
-  document.querySelectorAll('[data-ct]').forEach(b=>b.onclick=()=>{ d.tag = d.tag===b.dataset.ct ? '' : b.dataset.ct; document.querySelectorAll('[data-ct]').forEach(x=>x.classList.toggle('on',x.dataset.ct===d.tag)) });
+  document.querySelectorAll('[data-ct]').forEach(b=>b.onclick=()=>{ d.tag = d.tag===b.dataset.ct ? '' : b.dataset.ct; document.querySelectorAll('[data-ct]').forEach(x=>x.classList.toggle('on',x.dataset.ct===d.tag)); if (!d.remManual && d.exp) { keep(); add() } });
   if ($('#sst')) $('#sst').onchange = () => { keep(); if (d.tag && !tagsOf(d.store).includes(d.tag)) d.tag=''; add() };
   $('#qm').onclick = () => step(-1); $('#qp').onclick = () => step(1);
   document.querySelectorAll('[data-u]').forEach(b=>b.onclick=()=>{ d.unit=b.dataset.u; document.querySelectorAll('[data-u]').forEach(x=>x.classList.toggle('on',x===b)) });
   document.querySelectorAll('[data-shot]').forEach(b=>b.onclick=()=>{ keep(); S.shotFor=b.dataset.shot; $('#file').click() });
   $('#exb').onclick = () => { keep(); pickExp(d.exp, v => { const first = !d.exp; d.exp = v; d.rem = d.rem.filter(r=>r.d<=v); add() }) };
-  $('#remb').onclick = () => { keep(); pickRem(d.exp, d.rem[0], r => { d.rem = [r]; add() }) };
+  $('#remb').onclick = () => { keep(); pickRem(d.exp, d.rem[0], r => { d.rem = [r]; d.remManual = true; add() }) };
 
   $('#save').onclick = async () => {
     keep();
