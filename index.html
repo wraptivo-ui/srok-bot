@@ -169,6 +169,8 @@ function drawList(){
   S.items.forEach(i => c[kind(diff(i.expires_on,S.today))]++);
   for (const k in c){ const el=$('#n_'+k); if(el) el.textContent=c[k] }
   document.querySelectorAll('.tile').forEach(b=>b.classList.toggle('on', b.dataset.f===S.f));
+  // От ближайшего срока к дальнему; при одинаковой дате — по названию
+  S.items.sort((x,y) => x.expires_on<y.expires_on?-1:x.expires_on>y.expires_on?1:(x.name||'').localeCompare(y.name||'','ru'));
   const a = S.items.filter(i => !S.f || kind(diff(i.expires_on,S.today))===S.f);
   $('#list').innerHTML = a.length ? a.map(i => { const d=diff(i.expires_on,S.today); return `<button class="row" onclick="location.hash='item-${esc(i.id)}'">${i.photo_url?`<img class="thumb" src="${esc(i.photo_url)}" alt="" loading="lazy" decoding="async">`:'<span class="thumb"></span>'}<span class="grow"><b>${esc(i.name||'Без названия')}</b><span class="sub">${qtyS(i)}до ${fmt(i.expires_on)}${!S.store&&S.stores.length>1?' · '+esc(storeName(i.store_id)):''}</span></span><span class="pill ${kind(d)}">${left(d)}</span></button>` }).join('')
    : `<div class="empty">${S.items.length?'В этой группе ничего нет.':'Товаров пока нет. Нажмите «Сфотографировать товар».'}</div>`;
