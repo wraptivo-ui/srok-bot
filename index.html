@@ -47,11 +47,22 @@ label{display:grid;gap:5px;font-size:13px;color:var(--mute)}
 .nav{display:flex;gap:6px;overflow-x:auto;padding:12px 14px 0}.nav button{flex:none;min-height:38px;background:#fff;font-weight:500;font-size:14px}
 .toast{position:fixed;left:14px;right:14px;top:14px;background:var(--ink);color:#fff;padding:12px 14px;border-radius:12px;z-index:9;display:none}
 .err{color:var(--red);font-size:14px}
+#sheet{position:fixed;inset:0;z-index:8}.sh-bg{position:absolute;inset:0;background:rgba(5,15,28,.5)}
+.sh{position:absolute;left:0;right:0;bottom:0;background:var(--bg);border-radius:18px 18px 0 0;padding:16px 14px calc(16px + env(safe-area-inset-bottom));display:grid;gap:10px;max-height:92vh;overflow:auto}
+.cal-h{display:flex;align-items:center;justify-content:space-between}.cal-h b{font:700 18px Outfit,sans-serif}
+.nb{width:44px;min-height:44px;padding:0;background:#fff;font-size:22px}
+.cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;text-align:center}.cal i{font-style:normal;font-size:12px;color:var(--mute)}
+.cd{min-height:42px;padding:0;background:#fff;font-weight:500;border-radius:10px}.cd.td{box-shadow:inset 0 0 0 2px var(--sky)}.cd.on{background:var(--ink);color:#fff}.cd:disabled{opacity:.3}
+.datebtn{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;background:#fff;border:2px dashed var(--line);text-align:left;padding:12px 14px;min-height:60px}
+.datebtn.set{border:2px solid var(--sky)}.datebtn span{font-size:13px;color:var(--mute);font-weight:400}.datebtn .big{font-size:24px}
+.hr .chip{min-width:48px}
+.toast{z-index:10}
 </style>
 </head>
 <body>
 <div id="app"><div class="empty">Загрузка…</div></div>
 <div class="toast" id="toast"></div>
+<div id="sheet" hidden></div>
 <input type="file" id="file" accept="image/*" capture="environment" hidden>
 <script>
 {
@@ -97,7 +108,8 @@ function route(){
   const h = location.hash.slice(1);
   back(!!h);
   if (!S.stores.length && S.me.role==='owner' && h!=='stores') return stores(true);
-  if (h==='add') return add();
+  if (h==='add') { if (S.draft && S.draft.id) S.draft = null; return add(); }
+  if (h==='edit') return S.draft ? add() : home();
   if (h.startsWith('item-')) return item(h.slice(5));
   if (h==='journal') return journal(7);
   if (h==='staff') return staff();
@@ -132,48 +144,97 @@ function drawList(){
    : `<div class="empty">${S.items.length?'В этой группе ничего нет.':'Товаров пока нет. Нажмите «Сфотографировать товар».'}</div>`;
 }
 
-// ---------- добавление: фото → срок → напоминания ----------
+// ---------- выбор даты: календарь в нижней шторке ----------
+const WD = ['Пн','Вт','Ср','Чт','Пт','Сб','Вс'];
+const MN = ['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
+const pad2 = n => String(n).padStart(2,'0');
+function sheet(html){ const el=$('#sheet'); el.innerHTML=`<div class="sh-bg"></div><div class="sh">${html}</div>`; el.hidden=false; el.querySelector('.sh-bg').onclick=closeSheet; try{tg.BackButton.show()}catch(_){} }
+function closeSheet(){ const el=$('#sheet'); el.hidden=true; el.innerHTML=''; back(!!location.hash.slice(1)) }
+function calendar(box, sel, min, max, pick){
+  let ym = (sel || min || S.today).slice(0,7);
+  const draw = () => {
+    const [y,m] = ym.split('-').map(Number), first = new Date(Date.UTC(y,m-1,1)), shift = (first.getUTCDay()+6)%7, n = new Date(Date.UTC(y,m,0)).getUTCDate();
+    let cells = '';
+    for (let i=0;i<shift;i++) cells += '<span></span>';
+    for (let d=1; d<=n; d++){ const ds = `${y}-${pad2(m)}-${pad2(d)}`, off = (min && ds<min) || (max && ds>max);
+      cells += `<button class="cd${ds===sel?' on':''}${ds===S.today?' td':''}" data-day="${ds}"${off?' disabled':''}>${d}</button>` }
+    box.innerHTML = `<div class="cal-h"><button class="nb" data-m="-1" aria-label="Предыдущий месяц">‹</button><b>${MN[m-1]} ${y}</b><button class="nb" data-m="1" aria-label="Следующий месяц">›</button></div><div class="cal">${WD.map(w=>`<i>${w}</i>`).join('')}${cells}</div>`;
+    box.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{ const [yy,mm]=ym.split('-').map(Number), d=new Date(Date.UTC(yy,mm-1+(+b.dataset.m),1)); ym=d.toISOString().slice(0,7); draw() });
+    box.querySelectorAll('[data-day]').forEach(b=>b.onclick=()=>{ sel=b.dataset.day; pick(sel); draw() });
+  };
+  draw();
+}
+const atISO = r => `${r.d}T${r.t}:00+05:00`;
+const fromISO = iso => { const x = new Date(Date.parse(iso) + 5*3600e3).toISOString(); return {d:x.slice(0,10), t:x.slice(11,16)} };
+const remLabel = r => `${fmt(r.d)}, ${r.t}`;
+
+// Шторка «Годен до»
+function pickExp(cur, done){
+  sheet(`<h2>Годен до</h2><div class="chips">${[[0,'Сегодня'],[1,'Завтра'],[3,'+3 дня'],[7,'+7 дней'],[14,'+14 дней'],[30,'+30 дней']].map(([k,t])=>`<button class="chip" data-q="${k}">${t}</button>`).join('')}</div><div id="cal"></div><button class="blue" id="ok" style="width:100%">Готово</button>`);
+  let v = cur;
+  calendar($('#cal'), cur, addD(S.today,-60), null, d => v = d);
+  document.querySelectorAll('#sheet [data-q]').forEach(b=>b.onclick=()=>{ done(addD(S.today,+b.dataset.q)); closeSheet() });
+  $('#ok').onclick = () => { if (v) done(v); closeSheet() };
+}
+// Шторка «Напоминание: дата и время»
+function pickRem(exp, init, done){
+  const r = {d: init?.d || (exp && exp>=S.today ? addD(exp,-1)<S.today ? S.today : addD(exp,-1) : S.today), t: init?.t || '08:00'};
+  const H = [6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22], M = ['00','15','30','45'];
+  sheet(`<h2>Когда напомнить</h2><div id="cal"></div>
+   <label>Час</label><div class="chips hr">${H.map(h=>`<button class="chip" data-h="${pad2(h)}">${pad2(h)}</button>`).join('')}</div>
+   <label>Минуты</label><div class="chips">${M.map(m=>`<button class="chip" data-mi="${m}">:${m}</button>`).join('')}</div>
+   <div class="info" id="rs"></div><p class="err" id="re"></p><button class="blue" id="ok" style="width:100%">Добавить напоминание</button>`);
+  const upd = () => { document.querySelectorAll('[data-h]').forEach(b=>b.classList.toggle('on',b.dataset.h===r.t.slice(0,2))); document.querySelectorAll('[data-mi]').forEach(b=>b.classList.toggle('on',b.dataset.mi===r.t.slice(3))); $('#rs').textContent = 'Напомню ' + remLabel(r) };
+  calendar($('#cal'), r.d, S.today, exp && exp>=S.today ? exp : null, d => { r.d=d; upd() });
+  document.querySelectorAll('[data-h]').forEach(b=>b.onclick=()=>{ r.t=b.dataset.h+r.t.slice(2); upd() });
+  document.querySelectorAll('[data-mi]').forEach(b=>b.onclick=()=>{ r.t=r.t.slice(0,3)+b.dataset.mi; upd() });
+  upd();
+  $('#ok').onclick = () => { if (Date.parse(atISO(r)) <= Date.now()) return $('#re').textContent='Это время уже прошло'; done(r); closeSheet() };
+}
+
+// ---------- добавление и изменение: фото → срок → напоминания ----------
+function defaultRem(exp){ return [3,1,0].map(k=>({d:addD(exp,-k), t:'08:00'})).filter(r=>Date.parse(atISO(r))>Date.now()) }
 function add(){
-  S.draft = S.draft || {photo:null, name:'', exp:'', days:[3,1,0], hour:8, store: S.store || (S.stores[0]||{}).id};
-  const d = S.draft;
+  S.draft = S.draft || {photo:null, name:'', exp:'', rem:[], store: S.store || (S.stores[0]||{}).id};
+  const d = S.draft, edit = !!d.id;
   const n = d.exp ? diff(d.exp, S.today) : null;
-  const daysOpt = [[7,'За 7 дней'],[3,'За 3 дня'],[1,'За 1 день'],[0,'В последний день']];
+  d.rem.sort((a,b)=>atISO(a)<atISO(b)?-1:1);
+  const quick = d.exp ? [[7,'За 7 дней'],[3,'За 3 дня'],[1,'За 1 день'],[0,'В последний день']].filter(([k])=>addD(d.exp,-k)>=S.today) : [];
   view(`<div class="pad">
-   <h2>Новый товар</h2>
-   ${d.photo?`<img class="photo" src="${d.photo}" alt="Фото товара"><button class="chip" id="re" style="justify-self:start">Переснять фото</button>`:`<button class="drop" id="shot">Сфотографируйте товар так, чтобы была видна дата<br><br><span style="background:var(--sky);padding:10px 18px;border-radius:10px">Открыть камеру</span></button>`}
+   <h2>${edit?'Изменить товар':'Новый товар'}</h2>
+   ${d.photo||d.photo_url?`<img class="photo" src="${esc(d.photo||d.photo_url)}" alt="Фото товара">${edit?'':'<button class="chip" id="re" style="justify-self:start">Переснять фото</button>'}`:`<button class="drop" id="shot">Сфотографируйте товар так, чтобы была видна дата<br><br><span style="background:var(--sky);padding:10px 18px;border-radius:10px">Открыть камеру</span></button>`}
    <label>Название (необязательно)<input id="nm" value="${esc(d.name)}" placeholder="Кефир 2,5% 1 л"></label>
-   ${S.stores.length>1?`<label>Магазин<select id="sst">${S.stores.map(s=>`<option value="${esc(s.id)}"${s.id===d.store?' selected':''}>${esc(s.name)}</option>`).join('')}</select></label>`:''}
-   <label>Годен до<input id="ex" type="date" value="${esc(d.exp)}" min="${addD(S.today,-30)}"></label>
-   <div class="chips">${[0,1,2,3,5,7,10,14,30].map(k=>`<button class="chip" data-q="${k}">${k===0?'Сегодня':'+'+k+' дн.'}</button>`).join('')}</div>
-   ${n!==null?`<div class="info">${n<0?'Срок уже истёк':n===0?'Последний день — сегодня':'Через '+n+' дн., '+fmt(d.exp)}</div>`:''}
+   ${S.stores.length>1&&!edit?`<label>Магазин<select id="sst">${S.stores.map(s=>`<option value="${esc(s.id)}"${s.id===d.store?' selected':''}>${esc(s.name)}</option>`).join('')}</select></label>`:''}
+   <label>Годен до</label>
+   <button class="datebtn${d.exp?' set':''}" id="exb">${d.exp?`<b class="big">${fmt(d.exp)} ${d.exp.slice(0,4)}</b><span>${n<0?'срок истёк':n===0?'последний день — сегодня':'через '+n+' дн.'}</span>`:'<b>Выбрать дату</b><span>откроется календарь</span>'}</button>
    <label>Когда напомнить</label>
-   <div class="chips" id="days">${daysOpt.map(([k,t])=>`<button class="chip${d.days.includes(k)?' on':''}" data-d="${k}">${t}</button>`).join('')}</div>
-   <label>Во сколько</label>
-   <div class="chips" id="hours">${[8,10,12,15,18].map(h=>`<button class="chip${d.hour===h?' on':''}" data-h="${h}">${String(h).padStart(2,'0')}:00</button>`).join('')}</div>
-   <div class="info" id="plan"></div>
+   <div style="display:grid;gap:6px">${d.rem.map((r,k)=>`<div class="row"><span class="grow"><b>${remLabel(r)}</b><span class="sub">${r.d===d.exp?'последний день':d.exp?'за '+diff(d.exp,r.d)+' дн. до конца срока':''}</span></span><button class="chip" data-ed="${k}">Изменить</button><button class="chip" data-x="${k}" aria-label="Удалить напоминание">✕</button></div>`).join('') || `<div class="sub">${d.exp?'Напоминаний нет. Товар появится только в утренней сводке, когда срок истечёт.':'Сначала выберите срок годности.'}</div>`}</div>
+   ${quick.length?`<div class="chips">${quick.map(([k,t])=>`<button class="chip" data-qr="${k}">+ ${t}</button>`).join('')}</div>`:''}
+   <button class="chip" id="addr" style="justify-self:start;min-height:44px">+ Выбрать дату и время</button>
    <p class="err" id="err"></p>
   </div>
   <div class="bar"><button class="blue" id="save">Сохранить</button></div>`);
-  const plan = () => { if(!d.exp){$('#plan').textContent='Укажите срок годности, и я покажу, когда придут напоминания.';return}
-    const dates = d.days.map(k=>addD(d.exp,-k)).filter(x=>x>=S.today).sort();
-    $('#plan').textContent = dates.length ? 'Бот напишет ' + dates.map(fmt).join(', ') + ' в ' + String(d.hour).padStart(2,'0') + ':00.' : 'Все выбранные дни уже прошли — товар появится в утренней сводке.'; };
-  plan();
   const keep = () => { d.name = $('#nm').value; if($('#sst')) d.store=$('#sst').value };
   const shoot = () => { keep(); $('#file').click() };
   if ($('#shot')) $('#shot').onclick = shoot; if ($('#re')) $('#re').onclick = shoot;
-  $('#ex').onchange = e => { keep(); d.exp = e.target.value; add() };
-  document.querySelectorAll('[data-q]').forEach(b => b.onclick = () => { keep(); d.exp = addD(S.today, +b.dataset.q); add() });
-  document.querySelectorAll('[data-d]').forEach(b => b.onclick = () => { const k=+b.dataset.d; d.days = d.days.includes(k) ? d.days.filter(x=>x!==k) : d.days.concat(k); b.classList.toggle('on'); plan() });
-  document.querySelectorAll('[data-h]').forEach(b => b.onclick = () => { d.hour=+b.dataset.h; document.querySelectorAll('[data-h]').forEach(x=>x.classList.toggle('on',x===b)); plan() });
+  $('#exb').onclick = () => { keep(); pickExp(d.exp, v => { const first = !d.exp; d.exp = v; d.rem = d.rem.filter(r=>r.d<=v); if (first && !d.rem.length) d.rem = defaultRem(v); add() }) };
+  document.querySelectorAll('[data-qr]').forEach(b=>b.onclick=()=>{ keep(); const r={d:addD(d.exp,-b.dataset.qr), t:(d.rem[d.rem.length-1]||{}).t||'08:00'}; if(Date.parse(atISO(r))<=Date.now()) r.t=pad2(Math.min(23,new Date().getHours()+1))+':00'; if(!d.rem.some(x=>x.d===r.d&&x.t===r.t)) d.rem.push(r); add() });
+  document.querySelectorAll('[data-x]').forEach(b=>b.onclick=()=>{ keep(); d.rem.splice(+b.dataset.x,1); add() });
+  document.querySelectorAll('[data-ed]').forEach(b=>b.onclick=()=>{ keep(); const k=+b.dataset.ed; pickRem(d.exp, d.rem[k], r=>{ d.rem[k]=r; add() }) });
+  $('#addr').onclick = () => { keep(); pickRem(d.exp, null, r => { if(!d.rem.some(x=>x.d===r.d&&x.t===r.t)) d.rem.push(r); add() }) };
   $('#save').onclick = async () => {
     keep();
-    if (!d.photo) return $('#err').textContent = 'Сделайте фото товара';
-    if (!d.exp) return $('#err').textContent = 'Укажите срок годности';
-    if (!d.store) return $('#err').textContent = 'Нет магазина';
+    if (!edit && !d.photo) return $('#err').textContent = 'Сделайте фото товара';
+    if (!d.exp) return $('#err').textContent = 'Выберите срок годности';
     $('#save').disabled = true; $('#save').textContent = 'Сохраняю…';
-    try{ await call('add', {store_id:d.store, name:d.name, expires_on:d.exp, remind_days:d.days, remind_hour:d.hour, photo:d.photo});
-      S.draft = null; try{tg.HapticFeedback.notificationOccurred('success')}catch(_){} toast('Сохранено. Напомню вовремя.'); location.hash=''; }
-    catch(e){ $('#err').textContent = e.message; $('#save').disabled=false; $('#save').textContent='Сохранить' }
+    const remind_at = d.rem.map(atISO);
+    try{
+      if (edit) await call('update', {id:d.id, name:d.name, expires_on:d.exp, remind_at});
+      else await call('add', {store_id:d.store, name:d.name, expires_on:d.exp, remind_at, photo:d.photo});
+      const id = d.id; S.draft = null; try{tg.HapticFeedback.notificationOccurred('success')}catch(_){}
+      toast(remind_at.length ? 'Сохранено. Напомню ' + d.rem.map(remLabel).join('; ') : 'Сохранено');
+      location.hash = edit ? 'item-'+id : '';
+    }catch(e){ $('#err').textContent = e.message; $('#save').disabled=false; $('#save').textContent='Сохранить' }
   };
 }
 $('#file').onchange = e => {
@@ -192,17 +253,18 @@ async function item(id){
   let r; try{ r = await call('item',{id}) }catch(e){ return view(`<div class="pad"><p class="err">${esc(e.message)}</p></div>`) }
   const i = r.item, d = diff(i.expires_on,S.today), pn = Object.fromEntries(r.people.map(p=>[p.tg_id,p.name]));
   const sent = new Set(r.sent.map(x=>x.kind));
-  const rem = i.remind_days.slice().sort((a,b)=>b-a).map(k=>{const dt=addD(i.expires_on,-k);return `<span${sent.has('d'+k)?' class="sub"':''}>${fmt(dt)}, ${String(i.remind_hour).padStart(2,'0')}:00${k===0?' · последний день':''}${sent.has('d'+k)?' · отправлено':''}</span>`}).join('');
+  const rems = (i.remind_at||[]).map(t=>({...fromISO(t), sent: sent.has('t'+Math.round(Date.parse(t)/60000))}))
+    .concat((i.remind_days||[]).map(k=>({d:addD(i.expires_on,-k), t:pad2(i.remind_hour)+':00', sent: sent.has('d'+k)})))
+    .sort((a,b)=>atISO(a)<atISO(b)?-1:1);
   view(`<div class="pad">
    ${i.photo_url?`<img class="photo" src="${esc(i.photo_url)}" alt="Фото товара">`:''}
    <div><h2>${esc(i.name||'Без названия')}</h2><div class="sub">${esc(storeName(i.store_id))}${pn[i.created_by]?' · добавил '+esc(pn[i.created_by]):''}</div></div>
    <div class="left ${d<0?'exp':''}"><div style="display:grid"><span style="font-size:14px">${d<0?'Просрочено':'Осталось'}</span><b class="big" style="font-size:36px">${d<0?-d+' дн.':d===0?'сегодня':d+' дн.'}</b></div><div style="display:grid;text-align:right"><span style="font-size:13px">годен до</span><b>${fmt(i.expires_on)}</b></div></div>
-   ${i.status==='removed'?`<div class="info">Убрано${pn[i.removed_by]?': '+esc(pn[i.removed_by]):''}</div>`:`<div class="box"><b>Напоминания</b>${rem||'<span class="sub">не заданы</span>'}</div>`}
-   <label>Изменить срок<input type="date" id="ex" value="${esc(i.expires_on)}"></label>
+   ${i.status==='removed'?`<div class="info">Убрано${pn[i.removed_by]?': '+esc(pn[i.removed_by]):''}</div>`:`<div class="box"><b>Напоминания</b>${rems.map(x=>`<span${x.sent?' class="sub"':''}>${remLabel(x)}${x.sent?' · отправлено':''}</span>`).join('')||'<span class="sub">не заданы</span>'}</div>`}
    ${S.me.role!=='seller'?'<button class="chip" id="del" style="justify-self:start;color:var(--red)">Удалить запись</button>':''}
   </div>
-  ${i.status!=='removed'?'<div class="bar"><button class="dark" id="rm">Убрано с полки</button></div>':''}`);
-  $('#ex').onchange = async e => { try{ await call('update',{id, expires_on:e.target.value}); toast('Срок изменён'); item(id) }catch(err){ toast(err.message) } };
+  ${i.status!=='removed'?'<div class="bar"><button id="ed">Изменить</button><button class="dark" id="rm" style="flex:2">Убрано с полки</button></div>':''}`);
+  if ($('#ed')) $('#ed').onclick = () => { S.draft = {id:i.id, photo:null, photo_url:i.photo_url, name:i.name||'', exp:i.expires_on, rem: rems.filter(x=>!x.sent).map(({d,t})=>({d,t})), store:i.store_id}; location.hash='edit' };
   if ($('#rm')) $('#rm').onclick = async () => { try{ await call('remove',{id}); try{tg.HapticFeedback.notificationOccurred('success')}catch(_){} toast('Отмечено: убрано с полки'); location.hash='' }catch(e){ toast(e.message) } };
   if ($('#del')) $('#del').onclick = () => {
     const go = async ok => { if(!ok) return; try{ await call('delete',{id}); toast('Удалено'); location.hash='' }catch(e){ toast(e.message) } };
