@@ -128,9 +128,9 @@ function route(){
 
 // ---------- главный экран ----------
 async function home(){
-  const opts = (S.stores.length>1?'<option value="">Все магазины</option>':'') + S.stores.map(s=>`<option value="${esc(s.id)}"${s.id===S.store?' selected':''}>${esc(s.name)}</option>`).join('');
+  const opts = (S.stores.length>1?'<option value="">Все филиалы</option>':'') + S.stores.map(s=>`<option value="${esc(s.id)}"${s.id===S.store?' selected':''}>${esc(s.name)}</option>`).join('');
   const lead = S.me.role!=='seller';
-  view(`<div class="band"><div style="display:flex;justify-content:space-between;align-items:center"><div style="display:grid"><span style="font-size:13px">Магазин</span><select id="st" aria-label="Магазин">${opts}</select></div><span style="font-size:13px">${fmt(S.today)}</span></div>
+  view(`<div class="band"><div style="display:flex;justify-content:space-between;align-items:center"><div style="display:grid"><span style="font-size:13px">Филиал</span><select id="st" aria-label="Филиал">${opts}</select></div><span style="font-size:13px">${fmt(S.today)}</span></div>
   <div class="tiles"><button class="tile" data-f="exp"><b style="color:var(--red)" id="n_exp">–</b><span>Просрочено</span></button><button class="tile" data-f="d0"><b style="color:#b85500" id="n_d0">–</b><span>Сегодня</span></button><button class="tile" data-f="d3"><b style="color:var(--amb)" id="n_d3">–</b><span>1–3 дня</span></button><button class="tile" data-f="ok"><b id="n_ok">–</b><span>Позже</span></button></div></div>
   <div class="nav"><button onclick="location.hash='journal'">Журнал</button>${lead?'<button onclick="location.hash=\'staff\'">Сотрудники</button>':''}${S.me.role==='owner'?'<button onclick="location.hash=\'stores\'">Магазины</button>':''}</div>
   <div class="pad" id="list"><div class="empty">Загрузка…</div></div>
@@ -218,7 +218,7 @@ function add(){
    <h2>${edit?'Изменить товар':'Новый товар'}</h2>
    <div class="shots">${[['photo','Лицевая сторона','photo_url'],['photo2','Сторона с датой','photo2_url']].map(([k,t,u])=>{ const src=d[k]||d[u]; return `<button class="shot${src?' has':''}" data-shot="${k}"${edit?' disabled':''}>${src?`<img src="${esc(src)}" alt="${t}">`:'<span class="cam">+</span>'}<span class="cap">${src?(edit?t:t+' · переснять'):t}</span></button>` }).join('')}</div>
    <label>Название (необязательно)<input id="nm" value="${esc(d.name)}" placeholder="Кефир 2,5% 1 л"></label>
-   ${S.stores.length>1&&!edit?`<label>Магазин<select id="sst">${S.stores.map(s=>`<option value="${esc(s.id)}"${s.id===d.store?' selected':''}>${esc(s.name)}</option>`).join('')}</select></label>`:''}
+   ${S.stores.length>1&&!edit?`<label>Филиал<select id="sst">${S.stores.map(s=>`<option value="${esc(s.id)}"${s.id===d.store?' selected':''}>${esc(s.name)}</option>`).join('')}</select></label>`:''}
    <label>Количество</label>
    <div class="qty"><button class="nb" id="qm" aria-label="Меньше">−</button><input id="qt" inputmode="decimal" value="${esc(d.qty??'')}" placeholder="0" aria-label="Количество"><button class="nb" id="qp" aria-label="Больше">+</button>
     <div class="chips">${['шт','кг','л','уп'].map(u=>`<button class="chip${(d.unit||'шт')===u?' on':''}" data-u="${u}">${u}</button>`).join('')}</div></div>
@@ -307,37 +307,65 @@ async function journal(days){
 }
 
 // ---------- сотрудники ----------
+// Выбор филиалов: продавцу — один филиал, директору — несколько
+function storePicker(box, role, sel){
+  const multi = role==='director';
+  box.innerHTML = `<span class="sub">${multi?'Филиалы (можно несколько)':'Филиал'}</span><div class="chips">${S.stores.map(s=>`<button class="chip${sel.includes(s.id)?' on':''}" data-s="${esc(s.id)}">${esc(s.name)}</button>`).join('')}</div>`;
+  box.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{
+    const id=b.dataset.s;
+    if (multi) { const k=sel.indexOf(id); k<0?sel.push(id):sel.splice(k,1) } else { sel.splice(0,sel.length,id) }
+    storePicker(box, role, sel);
+  });
+}
 async function staff(){
   view('<div class="pad"><h2>Сотрудники</h2><div id="sl"><div class="empty">Загрузка…</div></div></div>');
   let r; try{ r = await call('staff') }catch(e){ return $('#sl').innerHTML = `<p class="err">${esc(e.message)}</p>` }
   const owner = S.me.role==='owner';
-  $('#sl').innerHTML = `<div style="display:grid;gap:8px">${r.staff.map(p=>`<div class="row"><span class="grow"><b>${esc(p.name)}${p.tg_id===S.me.tg_id?' (вы)':''}</b><span class="sub">${p.role==='owner'?'Вся сеть':esc(p.store_ids.map(storeName).filter(Boolean).join(', '))}</span></span><span class="pill ok">${ROLE[p.role]}</span>${p.role!=='owner'&&p.tg_id!==S.me.tg_id&&(owner||p.role==='seller')?`<button class="chip" data-x="${p.tg_id}" aria-label="Убрать сотрудника">✕</button>`:''}</div>`).join('')}</div>
+  const canEdit = p => p.role!=='owner' && p.tg_id!==S.me.tg_id && (owner || p.role==='seller');
+  const byStore = {};
+  r.staff.forEach(p => (p.role==='owner' ? ['__all'] : p.store_ids).forEach(id => (byStore[id]=byStore[id]||[]).push(p)));
+  const groups = [['__all','Вся сеть']].concat(S.stores.map(s=>[s.id,s.name])).filter(([id])=>byStore[id]);
+  $('#sl').innerHTML = `<div style="display:grid;gap:14px">${groups.map(([id,nm])=>`<div style="display:grid;gap:6px"><b>${esc(nm)}</b>${byStore[id].map(p=>`<div class="row"><span class="grow"><b>${esc(p.name)}${p.tg_id===S.me.tg_id?' (вы)':''}</b><span class="sub">${ROLE[p.role]}${p.role==='director'&&p.store_ids.length>1?' · '+p.store_ids.length+' филиала':''}</span></span>${canEdit(p)?`<button class="chip" data-e="${p.tg_id}">Изменить</button>`:''}</div>`).join('')}</div>`).join('')}</div>
   <div class="box" style="margin-top:14px"><b>Пригласить сотрудника</b>
-   ${owner?`<div class="chips" id="role"><button class="chip on" data-r="seller">Продавец</button><button class="chip" data-r="director">Директор</button></div>`:''}
-   <span class="sub">Магазины</span><div class="chips" id="ist">${S.stores.map((s,k)=>`<button class="chip${(S.store?s.id===S.store:k===0)?' on':''}" data-s="${esc(s.id)}">${esc(s.name)}</button>`).join('')}</div>
+   ${owner?`<div class="chips"><button class="chip on" data-r="seller">Продавец</button><button class="chip" data-r="director">Директор</button></div>`:''}
+   <div id="ist" style="display:grid;gap:6px"></div>
    <button class="pri" id="inv">Создать ссылку-приглашение</button><div id="link"></div></div>`;
-  let role = 'seller';
-  document.querySelectorAll('[data-r]').forEach(b=>b.onclick=()=>{role=b.dataset.r;document.querySelectorAll('[data-r]').forEach(x=>x.classList.toggle('on',x===b))});
-  document.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>b.classList.toggle('on'));
-  document.querySelectorAll('[data-x]').forEach(b=>b.onclick=()=>{
-    const go = async ok => { if(!ok) return; try{ await call('staff_remove',{tg_id:+b.dataset.x}); staff() }catch(e){ toast(e.message) } };
-    try{ tg.showConfirm('Убрать сотрудника? Он перестанет получать напоминания.', go) }catch(_){ go(true) }
-  });
+  let role = 'seller', sel = [S.store || (S.stores[0]||{}).id].filter(Boolean);
+  storePicker($('#ist'), role, sel);
+  document.querySelectorAll('[data-r]').forEach(b=>b.onclick=()=>{ role=b.dataset.r; if(role==='seller') sel.splice(1); document.querySelectorAll('[data-r]').forEach(x=>x.classList.toggle('on',x===b)); storePicker($('#ist'), role, sel) });
+  document.querySelectorAll('[data-e]').forEach(b=>b.onclick=()=>editStaff(r.staff.find(p=>p.tg_id===+b.dataset.e)));
   $('#inv').onclick = async () => {
-    const ids = [...document.querySelectorAll('[data-s].on')].map(b=>b.dataset.s);
-    try{ const {link} = await call('invite',{role, store_ids:ids});
-      $('#link').innerHTML = `<div class="info" style="word-break:break-all">${esc(link)}</div><span class="sub">Ссылка одноразовая. Отправьте её сотруднику в Telegram.</span><button class="dark" id="share">Отправить в Telegram</button>`;
-      $('#share').onclick = () => { try{ tg.openTelegramLink('https://t.me/share/url?url='+encodeURIComponent(link)+'&text='+encodeURIComponent('Приглашение в бот «Сроки годности»')) }catch(_){ toast('Скопируйте ссылку вручную') } };
+    if (!sel.length) return toast('Выберите филиал');
+    try{ const {link} = await call('invite',{role, store_ids:sel});
+      const names = sel.map(storeName).join(', ');
+      $('#link').innerHTML = `<div class="info" style="word-break:break-all"><b>${role==='director'?'Директор':'Продавец'} · ${esc(names)}</b><br>${esc(link)}</div><span class="sub">Ссылка одноразовая. Отправьте её сотруднику в Telegram.</span><button class="dark" id="share">Отправить в Telegram</button>`;
+      $('#share').onclick = () => { try{ tg.openTelegramLink('https://t.me/share/url?url='+encodeURIComponent(link)+'&text='+encodeURIComponent('Приглашение в бот «Сроки годности»: '+names)) }catch(_){ toast('Скопируйте ссылку вручную') } };
     }catch(e){ toast(e.message) }
+  };
+}
+function editStaff(p){
+  const owner = S.me.role==='owner';
+  let role = p.role, sel = p.store_ids.filter(id=>S.stores.some(s=>s.id===id));
+  sheet(`<h2>${esc(p.name)}</h2>
+   ${owner?`<div class="chips"><button class="chip${role==='seller'?' on':''}" data-r2="seller">Продавец</button><button class="chip${role==='director'?' on':''}" data-r2="director">Директор</button></div>`:''}
+   <div id="est" style="display:grid;gap:6px"></div>
+   <button class="blue" id="sv" style="width:100%">Сохранить</button>
+   <button class="chip" id="rmv" style="color:var(--red);min-height:44px">Убрать сотрудника</button>`);
+  storePicker($('#est'), role, sel);
+  document.querySelectorAll('[data-r2]').forEach(b=>b.onclick=()=>{ role=b.dataset.r2; if(role==='seller') sel.splice(1); document.querySelectorAll('[data-r2]').forEach(x=>x.classList.toggle('on',x===b)); storePicker($('#est'), role, sel) });
+  $('#sv').onclick = async () => { if(!sel.length) return toast('Выберите филиал'); try{ await call('staff_update',{tg_id:p.tg_id, role, store_ids:sel}); closeSheet(); toast('Сохранено'); staff() }catch(e){ toast(e.message) } };
+  $('#rmv').onclick = () => {
+    const go = async ok => { if(!ok) return; try{ await call('staff_remove',{tg_id:p.tg_id}); closeSheet(); staff() }catch(e){ toast(e.message) } };
+    try{ tg.showConfirm('Убрать сотрудника? Он перестанет видеть товары и получать напоминания.', go) }catch(_){ go(true) }
   };
 }
 
 // ---------- магазины (владелец) ----------
 function stores(first){
   back(!first);
-  view(`<div class="pad"><h2>Магазины сети</h2>${first?'<div class="info">Добавьте магазины, чтобы начать. Потом пригласите сотрудников.</div>':''}
-  <div id="sl" style="display:grid;gap:8px">${S.stores.map(s=>`<input data-id="${esc(s.id)}" value="${esc(s.name)}">`).join('')}<input id="new" placeholder="Новый магазин, например «Чиланзар»"></div>
-  <span class="sub">Очистите название, чтобы удалить магазин вместе с его товарами.</span></div>
+  view(`<div class="pad"><h2>Филиалы</h2>${first?'<div class="info">Добавьте филиалы, чтобы начать. Потом пригласите сотрудников и выберите каждому его филиал.</div>':''}
+  <div id="sl" style="display:grid;gap:8px">${S.stores.map(s=>`<input data-id="${esc(s.id)}" value="${esc(s.name)}">`).join('')}<input id="new" placeholder="Новый филиал, например «Чиланзар»"></div>
+  <span class="sub">Очистите название, чтобы удалить филиал вместе с его товарами.</span></div>
   <div class="bar"><button class="blue" id="sv">Сохранить</button></div>`);
   $('#sv').onclick = async () => {
     const list = [...document.querySelectorAll('[data-id]')].map(i=>({id:i.dataset.id,name:i.value}));
