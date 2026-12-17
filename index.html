@@ -88,7 +88,7 @@ const addD = (d,n) => { const x = new Date(d+'T00:00:00Z'); x.setUTCDate(x.getUT
 const left = d => d<0 ? 'просрочено' : d===0 ? 'сегодня' : d===1 ? '1 день' : d + ' дн.';
 const kind = d => d<0 ? 'exp' : d===0 ? 'd0' : d<=3 ? 'd3' : 'ok';
 const qtyS = i => i.qty!=null ? esc(String(i.qty).replace('.',',')+' '+(i.unit||'шт'))+' · ' : '';
-const ROLE = {owner:'Владелец',director:'Директор',seller:'Продавец'};
+const ROLE = {owner:'Владелец',director:'Менеджер',seller:'Продавец'};
 
 const S = {me:null, stores:[], today:'', store:'', items:[], f:'', draft:null};
 try{ S.store = localStorage.getItem('srok.store') || '' }catch(e){}
@@ -151,7 +151,7 @@ function drawList(){
   for (const k in c){ const el=$('#n_'+k); if(el) el.textContent=c[k] }
   document.querySelectorAll('.tile').forEach(b=>b.classList.toggle('on', b.dataset.f===S.f));
   const a = S.items.filter(i => !S.f || kind(diff(i.expires_on,S.today))===S.f);
-  $('#list').innerHTML = a.length ? a.map(i => { const d=diff(i.expires_on,S.today); return `<button class="row" onclick="location.hash='item-${esc(i.id)}'">${i.photo_url?`<img class="thumb" src="${esc(i.photo_url)}" alt="">`:'<span class="thumb"></span>'}<span class="grow"><b>${esc(i.name||'Без названия')}</b><span class="sub">${qtyS(i)}до ${fmt(i.expires_on)}${i.exp_time?' '+esc(i.exp_time):''}${!S.store&&S.stores.length>1?' · '+esc(storeName(i.store_id)):''}</span></span><span class="pill ${kind(d)}">${left(d)}</span></button>` }).join('')
+  $('#list').innerHTML = a.length ? a.map(i => { const d=diff(i.expires_on,S.today); return `<button class="row" onclick="location.hash='item-${esc(i.id)}'">${i.photo_url?`<img class="thumb" src="${esc(i.photo_url)}" alt="">`:'<span class="thumb"></span>'}<span class="grow"><b>${esc(i.name||'Без названия')}</b><span class="sub">${qtyS(i)}до ${fmt(i.expires_on)}${!S.store&&S.stores.length>1?' · '+esc(storeName(i.store_id)):''}</span></span><span class="pill ${kind(d)}">${left(d)}</span></button>` }).join('')
    : `<div class="empty">${S.items.length?'В этой группе ничего нет.':'Товаров пока нет. Нажмите «Сфотографировать товар».'}</div>`;
 }
 
@@ -193,19 +193,18 @@ function timeGrid(box, t, pick, noneLabel){
   draw();
 }
 
-// Шторка «Годен до»: дата и время на одном экране
-function pickExp(cur, curT, done){
-  const v = {d: cur || S.today, t: curT || null};
+// Шторка «Годен до»: только дата, календарь открывается на выбранной дате или на сегодня
+function pickExp(cur, done){
+  let v = cur || S.today;
   sheet(`<h2>Годен до</h2>
    <div class="chips">${[[0,'Сегодня'],[1,'Завтра'],[3,'+3 дня'],[7,'+7 дней'],[14,'+14 дней'],[30,'+30 дней']].map(([k,t])=>`<button class="chip" data-q="${k}">${t}</button>`).join('')}</div>
-   <div id="cal"></div><div id="tm"></div>
-   <div class="info" id="rs"></div>
+   <div id="cal"></div><div class="info" id="rs"></div>
    <button class="blue" id="ok" style="width:100%">Готово</button>`);
-  const upd = () => $('#rs').textContent = 'Годен до: ' + fmt(v.d) + ' ' + v.d.slice(0,4) + (v.t ? ', ' + v.t : ' (весь день)');
-  const cal = () => calendar($('#cal'), v.d, addD(S.today,-60), null, d => { v.d = d; upd() });
-  cal(); timeGrid($('#tm'), v.t, t => { v.t = t; upd() }, 'Весь день'); upd();
-  document.querySelectorAll('#sheet [data-q]').forEach(b=>b.onclick=()=>{ v.d = addD(S.today,+b.dataset.q); cal(); upd() });
-  $('#ok').onclick = () => { done(v.d, v.t); closeSheet() };
+  const upd = () => $('#rs').textContent = 'Годен до: ' + fmt(v) + ' ' + v.slice(0,4);
+  const cal = () => calendar($('#cal'), v, addD(S.today,-60), null, d => { v = d; upd() });
+  cal(); upd();
+  document.querySelectorAll('#sheet [data-q]').forEach(b=>b.onclick=()=>{ v = addD(S.today,+b.dataset.q); cal(); upd() });
+  $('#ok').onclick = () => { done(v); closeSheet() };
 }
 // Шторка «Напоминание»: дата и время на одном экране, по умолчанию — сегодня
 function pickRem(exp, init, done){
@@ -238,7 +237,7 @@ function add(){
    <div class="qty"><button class="nb" id="qm" aria-label="Меньше">−</button><input id="qt" inputmode="decimal" value="${esc(d.qty??'')}" placeholder="0" aria-label="Количество"><button class="nb" id="qp" aria-label="Больше">+</button>
     <div class="chips">${['шт','кг','л','уп'].map(u=>`<button class="chip${(d.unit||'шт')===u?' on':''}" data-u="${u}">${u}</button>`).join('')}</div></div>
    <label>Годен до</label>
-   <button class="datebtn${d.exp?' set':''}" id="exb">${d.exp?`<b class="big">${fmt(d.exp)}${d.expT?', '+d.expT:''}</b><span>${n<0?'срок истёк':n===0?'последний день — сегодня':'через '+n+' дн.'}</span>`:'<b>Выбрать дату</b><span>откроется календарь</span>'}</button>
+   <button class="datebtn${d.exp?' set':''}" id="exb">${d.exp?`<b class="big">${fmt(d.exp)} ${d.exp.slice(0,4)}</b><span>${n<0?'срок истёк':n===0?'последний день — сегодня':'через '+n+' дн.'}</span>`:'<b>Выбрать дату</b><span>откроется календарь</span>'}</button>
    <label>Когда напомнить</label>
    <div style="display:grid;gap:6px">${d.rem.map((r,k)=>`<div class="row"><span class="grow"><b>${remLabel(r)}</b><span class="sub">${r.d===d.exp?'последний день':d.exp?'за '+diff(d.exp,r.d)+' дн. до конца срока':''}</span></span><button class="chip" data-ed="${k}">Изменить</button><button class="chip" data-x="${k}" aria-label="Удалить напоминание">✕</button></div>`).join('') || `<div class="sub">${d.exp?'Напоминаний нет. Товар появится только в утренней сводке, когда срок истечёт.':'Сначала выберите срок годности.'}</div>`}</div>
    ${quick.length?`<div class="chips">${quick.map(([k,t])=>`<button class="chip" data-qr="${k}">+ ${t}</button>`).join('')}</div>`:''}
@@ -251,7 +250,7 @@ function add(){
   $('#qm').onclick = () => step(-1); $('#qp').onclick = () => step(1);
   document.querySelectorAll('[data-u]').forEach(b=>b.onclick=()=>{ d.unit=b.dataset.u; document.querySelectorAll('[data-u]').forEach(x=>x.classList.toggle('on',x===b)) });
   document.querySelectorAll('[data-shot]').forEach(b=>b.onclick=()=>{ keep(); S.shotFor=b.dataset.shot; $('#file').click() });
-  $('#exb').onclick = () => { keep(); pickExp(d.exp, d.expT, (v, t) => { const first = !d.exp; d.exp = v; d.expT = t; d.rem = d.rem.filter(r=>r.d<=v); if (first && !d.rem.length) d.rem = defaultRem(v); add() }) };
+  $('#exb').onclick = () => { keep(); pickExp(d.exp, v => { const first = !d.exp; d.exp = v; d.rem = d.rem.filter(r=>r.d<=v); if (first && !d.rem.length) d.rem = defaultRem(v); add() }) };
   document.querySelectorAll('[data-qr]').forEach(b=>b.onclick=()=>{ keep(); const r={d:addD(d.exp,-b.dataset.qr), t:(d.rem[d.rem.length-1]||{}).t||'08:00'}; if(Date.parse(atISO(r))<=Date.now()) r.t=pad2(Math.min(23,new Date().getHours()+1))+':00'; if(!d.rem.some(x=>x.d===r.d&&x.t===r.t)) d.rem.push(r); add() });
   document.querySelectorAll('[data-x]').forEach(b=>b.onclick=()=>{ keep(); d.rem.splice(+b.dataset.x,1); add() });
   document.querySelectorAll('[data-ed]').forEach(b=>b.onclick=()=>{ keep(); const k=+b.dataset.ed; pickRem(d.exp, d.rem[k], r=>{ d.rem[k]=r; add() }) });
@@ -265,8 +264,8 @@ function add(){
     $('#save').disabled = true; $('#save').textContent = 'Сохраняю…';
     const remind_at = d.rem.map(atISO);
     try{
-      if (edit) await call('update', {id:d.id, name:d.name, exp_time:d.expT||null, qty:String(d.qty).replace(',','.'), unit:d.unit||'шт', expires_on:d.exp, remind_at});
-      else await call('add', {store_id:d.store, name:d.name, exp_time:d.expT||null, qty:String(d.qty).replace(',','.'), unit:d.unit||'шт', expires_on:d.exp, remind_at, photo:d.photo, photo2:d.photo2});
+      if (edit) await call('update', {id:d.id, name:d.name, qty:String(d.qty).replace(',','.'), unit:d.unit||'шт', expires_on:d.exp, remind_at});
+      else await call('add', {store_id:d.store, name:d.name, qty:String(d.qty).replace(',','.'), unit:d.unit||'шт', expires_on:d.exp, remind_at, photo:d.photo, photo2:d.photo2});
       const id = d.id; S.draft = null; try{tg.HapticFeedback.notificationOccurred('success')}catch(_){}
       toast(remind_at.length ? 'Сохранено. Напомню ' + d.rem.map(remLabel).join('; ') : 'Сохранено');
       location.hash = edit ? 'item-'+id : '';
@@ -295,28 +294,29 @@ async function item(id, askRemove){
   view(`<div class="pad">
    ${i.photo_url||i.photo2_url?`<div class="shots">${[i.photo_url,i.photo2_url].filter(Boolean).map((u,k)=>`<a class="shot has" href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" alt="${k?'Сторона с датой':'Лицевая сторона'}"></a>`).join('')}</div>`:''}
    <div><h2>${esc(i.name||'Без названия')}</h2><div class="sub">${qtyS(i)}${esc(storeName(i.store_id))}${pn[i.created_by]?' · добавил '+esc(pn[i.created_by]):''}</div></div>
-   <div class="left ${d<0?'exp':''}"><div style="display:grid"><span style="font-size:14px">${d<0?'Просрочено':'Осталось'}</span><b class="big" style="font-size:36px">${d<0?-d+' дн.':d===0?'сегодня':d+' дн.'}</b></div><div style="display:grid;text-align:right"><span style="font-size:13px">годен до</span><b>${fmt(i.expires_on)}${i.exp_time?', '+esc(i.exp_time):''}</b></div></div>
-   ${(r.removals||[]).length?`<div class="box"><b>Убрано с полки</b>${r.removals.map(x=>`<span>${x.qty!=null?esc(String(x.qty).replace('.',',')+' '+(x.unit||'шт'))+' · ':''}${esc(pn[x.removed_by]||'')}, ${new Date(x.removed_at).toLocaleString('ru-RU',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',timeZone:'Asia/Tashkent'})}</span>`).join('')}${i.status==='removed'&&i.photo_url?'<span class="sub">Фото хранятся 7 дней после того, как товар убран</span>':''}</div>`:''}
+   <div class="left ${d<0?'exp':''}"><div style="display:grid"><span style="font-size:14px">${d<0?'Просрочено':'Осталось'}</span><b class="big" style="font-size:36px">${d<0?-d+' дн.':d===0?'сегодня':d+' дн.'}</b></div><div style="display:grid;text-align:right"><span style="font-size:13px">годен до</span><b>${fmt(i.expires_on)}</b></div></div>
+   ${(r.removals||[]).length?`<div class="box"><b>Убрано с полки</b>${r.removals.map(x=>`<span>${x.qty!=null?esc(String(x.qty).replace('.',',')+' '+(x.unit||'шт'))+(x.sold?', продано '+esc(String(x.sold).replace('.',',')):'')+' · ':''}${esc(pn[x.removed_by]||'')}, ${new Date(x.removed_at).toLocaleString('ru-RU',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',timeZone:'Asia/Tashkent'})}</span>`).join('')}${i.status==='removed'&&i.photo_url?'<span class="sub">Фото хранятся 7 дней после того, как товар убран</span>':''}</div>`:''}
    ${i.status==='removed'?'':''}${i.status==='removed'?``:`<div class="box"><b>Напоминания</b>${rems.map(x=>`<span${x.sent?' class="sub"':''}>${remLabel(x)}${x.sent?' · отправлено':''}</span>`).join('')||'<span class="sub">не заданы</span>'}</div>`}
    ${S.me.role!=='seller'?'<button class="chip" id="del" style="justify-self:start;color:var(--red)">Удалить запись</button>':''}
   </div>
   ${i.status!=='removed'?'<div class="bar"><button id="ed">Изменить</button><button class="dark" id="rm" style="flex:2">Убрано с полки</button></div>':''}`);
-  if ($('#ed')) $('#ed').onclick = () => { S.draft = {id:i.id, photo:null, photo2:null, photo_url:i.photo_url, photo2_url:i.photo2_url, name:i.name||'', qty: i.qty!=null?String(i.qty).replace('.',','):'', unit:i.unit||'шт', exp:i.expires_on, expT:i.exp_time||null, rem: rems.filter(x=>!x.sent).map(({d,t})=>({d,t})), store:i.store_id}; location.hash='edit' };
-  const doRemove = async q => { try{ const r = await call('remove',{id, qty:q}); try{tg.HapticFeedback.notificationOccurred('success')}catch(_){} toast(r.all ? 'Убрано с полки' : 'Отмечено. Осталось ' + String(r.left).replace('.',',') + ' ' + (i.unit||'шт')); if (r.all) location.hash=''; else item(id) }catch(e){ toast(e.message) } };
+  if ($('#ed')) $('#ed').onclick = () => { S.draft = {id:i.id, photo:null, photo2:null, photo_url:i.photo_url, photo2_url:i.photo2_url, name:i.name||'', qty: i.qty!=null?String(i.qty).replace('.',','):'', unit:i.unit||'шт', exp:i.expires_on, rem: rems.filter(x=>!x.sent).map(({d,t})=>({d,t})), store:i.store_id}; location.hash='edit' };
+  const doRemove = async q => { try{ const r = await call('remove',{id, qty:q}); try{tg.HapticFeedback.notificationOccurred('success')}catch(_){} toast(r.sold ? 'Убрано. Остальное отмечено как продано: ' + String(r.sold).replace('.',',') + ' ' + (i.unit||'шт') : 'Убрано с полки'); location.hash='' }catch(e){ toast(e.message) } };
   const askQty = () => {
     const total = i.qty!=null ? Number(i.qty) : null;
     if (total==null || total<=1) return doRemove(null);
     const u = i.unit||'шт', st = (u==='кг'||u==='л') ? .5 : 1;
     let n = total;
-    sheet(`<h2>Сколько убрали с полки?</h2><span class="sub">На полке: ${String(total).replace('.',',')} ${esc(u)}</span>
+    sheet(`<h2>Сколько убрали с полки?</h2><span class="sub">Было: ${String(total).replace('.',',')} ${esc(u)}. Если убрали меньше, остальное будет отмечено как проданное, и напоминания по товару прекратятся.</span><div class="info" id="qs"></div>
      <div class="qty"><button class="nb" id="qm2" aria-label="Меньше">−</button><input id="qt2" inputmode="decimal" aria-label="Сколько убрали"><button class="nb" id="qp2" aria-label="Больше">+</button><span>${esc(u)}</span></div>
      <button class="chip on" id="qall" style="justify-self:start">Всё — ${String(total).replace('.',',')} ${esc(u)}</button>
      <p class="err" id="qe"></p><button class="dark" id="qok" style="width:100%">Подтвердить</button>`);
-    const set = v => { n = Math.max(st, Math.min(total, Math.round(v*1000)/1000)); $('#qt2').value = String(n).replace('.',','); $('#qall').classList.toggle('on', n>=total) };
+    const sum = () => { const sold = Math.round((total-n)*1000)/1000; $('#qs').textContent = sold>0 ? 'Убрано ' + String(n).replace('.',',') + ' ' + u + ', продано ' + String(sold).replace('.',',') + ' ' + u : 'Убрано всё: ' + String(total).replace('.',',') + ' ' + u };
+    const set = v => { n = Math.max(0, Math.min(total, Math.round(v*1000)/1000)); $('#qt2').value = String(n).replace('.',','); $('#qall').classList.toggle('on', n>=total); sum() };
     set(total);
     $('#qm2').onclick = () => set(n-st); $('#qp2').onclick = () => set(n+st); $('#qall').onclick = () => set(total);
-    $('#qt2').oninput = () => { const v = Number($('#qt2').value.replace(',','.')); if (v>0) { n = Math.min(total, v); $('#qall').classList.toggle('on', n>=total) } };
-    $('#qok').onclick = () => { if (!(n>0)) return $('#qe').textContent='Укажите количество'; closeSheet(); doRemove(n>=total ? null : n) };
+    $('#qt2').oninput = () => { const v = Number($('#qt2').value.replace(',','.')); if (v>=0) { n = Math.min(total, v); $('#qall').classList.toggle('on', n>=total); sum() } };
+    $('#qok').onclick = () => { closeSheet(); doRemove(n>=total ? null : n) };
   };
   if ($('#rm')) $('#rm').onclick = askQty;
   if (askRemove && i.status!=='removed') askQty();
@@ -340,7 +340,7 @@ async function journal(days){
 }
 
 // ---------- сотрудники ----------
-// Выбор филиалов: продавцу — один филиал, директору — несколько
+// Выбор филиалов: продавцу — один филиал, менеджеру — несколько
 function storePicker(box, role, sel){
   const multi = role==='director';
   box.innerHTML = `<span class="sub">${multi?'Филиалы (можно несколько)':'Филиал'}</span><div class="chips">${S.stores.map(s=>`<button class="chip${sel.includes(s.id)?' on':''}" data-s="${esc(s.id)}">${esc(s.name)}</button>`).join('')}</div>`;
@@ -360,7 +360,7 @@ async function staff(){
   const groups = [['__all','Вся сеть']].concat(S.stores.map(s=>[s.id,s.name])).filter(([id])=>byStore[id]);
   $('#sl').innerHTML = `<div style="display:grid;gap:14px">${groups.map(([id,nm])=>`<div style="display:grid;gap:6px"><b>${esc(nm)}</b>${byStore[id].map(p=>`<div class="row"><span class="grow"><b>${esc(p.name)}${p.tg_id===S.me.tg_id?' (вы)':''}</b><span class="sub">${ROLE[p.role]}${p.role==='director'&&p.store_ids.length>1?' · '+p.store_ids.length+' филиала':''}</span></span>${canEdit(p)?`<button class="chip" data-e="${p.tg_id}">Изменить</button>`:''}</div>`).join('')}</div>`).join('')}</div>
   <div class="box" style="margin-top:14px"><b>Пригласить сотрудника</b>
-   ${owner?`<div class="chips"><button class="chip on" data-r="seller">Продавец</button><button class="chip" data-r="director">Директор</button></div>`:''}
+   ${owner?`<div class="chips"><button class="chip on" data-r="seller">Продавец</button><button class="chip" data-r="director">Менеджер</button></div>`:''}
    <div id="ist" style="display:grid;gap:6px"></div>
    <button class="pri" id="inv">Создать ссылку-приглашение</button><div id="link"></div></div>`;
   let role = 'seller', sel = [S.store || (S.stores[0]||{}).id].filter(Boolean);
@@ -371,7 +371,7 @@ async function staff(){
     if (!sel.length) return toast('Выберите филиал');
     try{ const {link} = await call('invite',{role, store_ids:sel});
       const names = sel.map(storeName).join(', ');
-      $('#link').innerHTML = `<div class="info" style="word-break:break-all"><b>${role==='director'?'Директор':'Продавец'} · ${esc(names)}</b><br>${esc(link)}</div><span class="sub">Ссылка одноразовая. Отправьте её сотруднику в Telegram.</span><button class="dark" id="share">Отправить в Telegram</button>`;
+      $('#link').innerHTML = `<div class="info" style="word-break:break-all"><b>${role==='director'?'Менеджер':'Продавец'} · ${esc(names)}</b><br>${esc(link)}</div><span class="sub">Ссылка одноразовая. Отправьте её сотруднику в Telegram.</span><button class="dark" id="share">Отправить в Telegram</button>`;
       $('#share').onclick = () => { try{ tg.openTelegramLink('https://t.me/share/url?url='+encodeURIComponent(link)+'&text='+encodeURIComponent('Приглашение в бот «Сроки годности»: '+names)) }catch(_){ toast('Скопируйте ссылку вручную') } };
     }catch(e){ toast(e.message) }
   };
@@ -380,7 +380,7 @@ function editStaff(p){
   const owner = S.me.role==='owner';
   let role = p.role, sel = p.store_ids.filter(id=>S.stores.some(s=>s.id===id));
   sheet(`<h2>${esc(p.name)}</h2>
-   ${owner?`<div class="chips"><button class="chip${role==='seller'?' on':''}" data-r2="seller">Продавец</button><button class="chip${role==='director'?' on':''}" data-r2="director">Директор</button></div>`:''}
+   ${owner?`<div class="chips"><button class="chip${role==='seller'?' on':''}" data-r2="seller">Продавец</button><button class="chip${role==='director'?' on':''}" data-r2="director">Менеджер</button></div>`:''}
    <div id="est" style="display:grid;gap:6px"></div>
    <button class="blue" id="sv" style="width:100%">Сохранить</button>
    <button class="chip" id="rmv" style="color:var(--red);min-height:44px">Убрать сотрудника</button>`);
