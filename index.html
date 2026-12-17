@@ -16,7 +16,7 @@ input,select{font-size:16px;min-height:46px;padding:0 12px;border:1px solid var(
 label{display:grid;gap:5px;font-size:13px;color:var(--mute)}
 .pad{padding:14px;display:grid;gap:12px}
 .band{background:var(--sky);color:#fff;padding:14px 14px 16px;display:grid;gap:12px}
-.band select{width:auto;max-width:70%;background:transparent;border:0;color:#fff;font:700 24px system-ui,sans-serif;padding:0;min-height:auto;appearance:none}
+.stpick{position:relative;color:#fff;margin:0;display:inline-flex;align-items:center;gap:6px;font:700 24px system-ui,sans-serif;white-space:nowrap;max-width:100%}.stpick>span{overflow:hidden;text-overflow:ellipsis}.stpick select{position:absolute;inset:0;opacity:0;width:100%;height:100%;min-height:0;font-size:16px}
 .band select option{color:var(--ink);font:16px system-ui}
 .tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
 .tile{background:#fff;border-radius:12px;padding:10px 8px;color:var(--ink);text-align:left;min-height:auto;display:block;font-weight:400;border:2px solid transparent}
@@ -150,12 +150,13 @@ function route(){
 async function home(){
   const opts = (S.stores.length>1?'<option value="">Все филиалы</option>':'') + S.stores.map(s=>`<option value="${esc(s.id)}"${s.id===S.store?' selected':''}>${esc(s.name)}</option>`).join('');
   const lead = S.me.role!=='seller';
-  view(`<div class="band"><div style="display:flex;justify-content:space-between;align-items:center"><div style="display:grid"><span style="font-size:13px">Филиал</span><select id="st" aria-label="Филиал">${opts}</select></div><span style="font-size:13px">${fmt(S.today)}</span></div>
+  const curStore = (S.stores.find(x=>x.id===S.store)||{}).name || (S.stores.length>1?'Все филиалы':(S.stores[0]||{}).name||'');
+  view(`<div class="band"><div style="display:flex;justify-content:space-between;align-items:center"><div style="display:grid;min-width:0;flex:1;margin-right:12px"><span style="font-size:13px">Филиал</span><label class="stpick"><span id="stn">${esc(curStore)}</span>${S.stores.length>1?'<b style="font-size:16px">▾</b>':''}<select id="st" aria-label="Филиал">${opts}</select></label></div><span style="font-size:13px">${fmt(S.today)}</span></div>
   <div class="tiles"><button class="tile" data-f="exp"><b style="color:var(--red)" id="n_exp">–</b><span>Просрочено</span></button><button class="tile" data-f="d0"><b style="color:#b85500" id="n_d0">–</b><span>Сегодня</span></button><button class="tile" data-f="d3"><b style="color:var(--amb)" id="n_d3">–</b><span>1–3 дня</span></button><button class="tile" data-f="ok"><b id="n_ok">–</b><span>Позже</span></button></div></div>
   <div class="nav"><button onclick="location.hash='journal'">Журнал</button>${lead?'<button onclick="location.hash=\'staff\'">Сотрудники</button>':''}${S.me.role==='owner'?'<button onclick="location.hash=\'stores\'">Магазины</button>':''}</div>
   <div class="pad" id="list"><div class="empty">Загрузка…</div></div>
   <div class="bar"><button class="pri" onclick="location.hash='add'">+ Сфотографировать товар</button></div>`);
-  $('#st').onchange = e => { S.store = e.target.value; try{localStorage.setItem('srok.store',S.store)}catch(_){} loadList() };
+  $('#st').onchange = e => { S.store = e.target.value; $('#stn').textContent = e.target.selectedOptions[0].textContent; try{localStorage.setItem('srok.store',S.store)}catch(_){} loadList() };
   document.querySelectorAll('.tile').forEach(b => b.onclick = () => { S.f = S.f===b.dataset.f ? '' : b.dataset.f; drawList() });
   if (S.fresh && S.items) { S.fresh = false; drawList() } else loadList();
 }
