@@ -440,13 +440,15 @@ function stores(first){
   S.tgStore = S.stores.some(x=>x.id===S.tgStore) ? S.tgStore : (S.store || (S.stores[0]||{}).id);
   const cur = S.stores.find(x=>x.id===S.tgStore);
   view(`<div class="pad">
-  ${own?`<h2>Филиалы</h2>${first?'<div class="info">Добавьте филиалы, чтобы начать. Потом пригласите сотрудников и выберите каждому его филиал.</div>':''}
-  <div id="sl" style="display:grid;gap:8px">${S.stores.map(s=>`<input data-id="${esc(s.id)}" value="${esc(s.name)}">`).join('')}<input id="new" placeholder="Новый филиал, например «Чиланзар»"></div>
-  <span class="sub">Очистите название, чтобы удалить филиал вместе с его товарами.</span>`:''}
+  ${own?`<h2>Филиалы</h2>${first?'<div class="info">Добавьте первый филиал, чтобы начать. Потом пригласите сотрудников и выберите каждому его филиал.</div>':''}
+  <div style="display:grid;gap:8px">${S.stores.map(s=>`<input data-id="${esc(s.id)}" value="${esc(s.name)}" aria-label="Название филиала">`).join('')}</div>
+  <div style="display:flex;gap:8px"><input id="new" placeholder="Название нового филиала" enterkeyhint="done"><button class="blue" id="addst" style="flex:none;width:auto;padding:0 16px">Добавить</button></div>
+  ${S.stores.length?'<span class="sub">Чтобы переименовать филиал, измените название и нажмите «Сохранить». Чтобы удалить, очистите название и нажмите «Сохранить».</span>':''}`:''}
   ${first||!cur?'':`<h2 style="margin-top:${own?18:0}px">Категории</h2><span class="sub">У каждого филиала свой список. Сотрудники выбирают категорию при добавлении товара, на главном экране по ним можно фильтровать.</span>
   ${S.stores.length>1?`<label>Филиал<select id="tgs">${S.stores.map(x=>`<option value="${esc(x.id)}"${x.id===cur.id?' selected':''}>${esc(x.name)}</option>`).join('')}</select></label>`:''}
   <div id="tl" style="display:grid;gap:8px">${(cur.tags||[]).map(t=>`<input data-t value="${esc(t)}">`).join('')}<input id="newt" placeholder="Новая категория"></div><span class="sub">Очистите название, чтобы удалить категорию.</span>`}</div>
-  <div class="bar"><button class="blue" id="sv">Сохранить</button></div>`);
+  ${S.stores.length?'<div class="bar"><button class="blue" id="sv">Сохранить</button></div>':''}`);
+  const busy = (btn, on, text) => { if (!btn) return; btn.disabled = on; if (text) btn.textContent = text };
   const saveTags = async () => {
     if (!$('#tl')) return;
     const tl=[...document.querySelectorAll('[data-t]')].map(i=>i.value); if ($('#newt').value.trim()) tl.push($('#newt').value);
@@ -454,17 +456,43 @@ function stores(first){
     const st = S.stores.find(x=>x.id===S.tgStore); if (st) st.tags = r.tags;
     if (S.tag && !tagsOf(S.store).includes(S.tag)) S.tag='';
   };
+  const reload = list => { const keep = Object.fromEntries(S.stores.map(x=>[x.id,x.tags])); S.stores = list.map(x=>({...x, tags: x.tags || keep[x.id] || []})); };
+  // «Добавить» — сразу создаёт филиал и остаётся на этом экране
+  if ($('#addst')) {
+    const addSt = async () => {
+      const name = $('#new').value.trim();
+      if (!name) return $('#new').focus();
+      if (S.stores.some(x=>x.name.trim().toLowerCase()===name.toLowerCase())) return toast('Такой филиал уже есть');
+      busy($('#addst'), true, '…');
+      try{ reload((await call('stores_save',{stores:[{name}]})).stores); const n = S.stores.find(x=>x.name===name); if (n) S.tgStore = n.id; toast('Филиал «'+name+'» добавлен'); if (first) { S.items=null; return location.hash ? (location.hash='') : route() } stores(false) }
+      catch(e){ toast(e.message); busy($('#addst'), false, 'Добавить') }
+    };
+    $('#addst').onclick = addSt;
+    $('#new').onkeydown = e => { if (e.key==='Enter') { e.preventDefault(); addSt() } };
+  }
   if ($('#tgs')) $('#tgs').onchange = async e => { try{ await saveTags() }catch(err){ return toast(err.message) } S.tgStore = e.target.value; stores(first) };
-  $('#sv').onclick = async () => {
-    try{
-      if (own) {
-        const list = [...document.querySelectorAll('[data-id]')].map(i=>({id:i.dataset.id,name:i.value}));
-        if ($('#new').value.trim()) list.push({name:$('#new').value});
-        await saveTags();
-        const keep = Object.fromEntries(S.stores.map(x=>[x.id,x.tags]));
-        S.stores = (await call('stores_save',{stores:list})).stores.map(x=>({...x, tags: x.tags || keep[x.id] || []}));
-      } else await saveTags();
-      toast('Сохранено'); location.hash=''; route() }catch(e){ toast(e.message) }
+  if ($('#sv')) $('#sv').onclick = async () => {
+    const btn = $('#sv');
+    const run = async () => {
+      busy(btn, true, 'Сохраняю…');
+      try{
+        if (own) {
+          const list = [...document.querySelectorAll('[data-id]')].map(i=>({id:i.dataset.id,name:i.value}))
+            .filter(x => { const o = S.stores.find(s=>s.id===x.id); return !o || o.name !== x.name.trim() });
+          if ($('#new').value.trim() && !S.stores.some(x=>x.name.trim().toLowerCase()===$('#new').value.trim().toLowerCase())) list.push({name:$('#new').value});
+          await saveTags();
+          if (list.length) reload((await call('stores_save',{stores:list})).stores);
+        } else await saveTags();
+        if (S.store && !S.stores.some(x=>x.id===S.store)) { S.store=''; try{localStorage.setItem('srok.store','')}catch(_){} }
+        S.items = null; toast('Сохранено'); if (location.hash) location.hash=''; else route();
+      }catch(e){ toast(e.message); busy(btn, false, 'Сохранить') }
+    };
+    // Удаление филиала — только после подтверждения
+    const gone = own ? [...document.querySelectorAll('[data-id]')].filter(i=>!i.value.trim()).map(i=>(S.stores.find(s=>s.id===i.dataset.id)||{}).name) : [];
+    if (!gone.length) return run();
+    const q = 'Удалить филиал «'+gone.join('», «')+'» вместе со всеми его товарами? Это нельзя отменить.';
+    const go = ok => ok ? run() : null;
+    try{ tg.showConfirm(q, go) }catch(_){ go(confirm(q)) }
   };
 }
 
