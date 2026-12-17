@@ -119,6 +119,7 @@ const view = h => {
   window.scrollTo(0, same ? y : 0);
   view.at = location.hash;
 };
+const tagsOf = id => id ? ((S.stores.find(s=>s.id===id)||{}).tags||[]) : [...new Set(S.stores.flatMap(s=>s.tags||[]))];
 const storeName = id => (S.stores.find(s=>s.id===id)||{}).name || '';
 function back(on){ try{ on ? tg.BackButton.show() : tg.BackButton.hide() }catch(e){} }
 try{ tg.BackButton.onClick(()=>{ if (!$('#sheet').hidden) closeSheet(); else location.hash = '' }) }catch(e){}
@@ -126,7 +127,7 @@ try{ tg.BackButton.onClick(()=>{ if (!$('#sheet').hidden) closeSheet(); else loc
 async function boot(){
   try{
     const r = await call('me', {store_id: S.store});
-    S.me = r.me; S.stores = r.stores; S.today = r.today; S.bot = r.bot; S.tags = r.tags||[];
+    S.me = r.me; S.stores = r.stores; S.today = r.today; S.bot = r.bot;
     if (S.store && !S.stores.some(s=>s.id===S.store)) { S.store = ''; S.items = null }
     else S.items = r.items;
     if (!S.store && S.stores.length===1) S.store = S.stores[0].id;
@@ -155,11 +156,11 @@ async function home(){
   const curStore = (S.stores.find(x=>x.id===S.store)||{}).name || (S.stores.length>1?'Все филиалы':(S.stores[0]||{}).name||'');
   view(`<div class="band"><div style="display:flex;justify-content:space-between;align-items:center"><div style="display:grid;min-width:0;flex:1;margin-right:12px"><span style="font-size:13px">Филиал</span><label class="stpick"><span id="stn">${esc(curStore)}</span>${S.stores.length>1?'<b style="font-size:16px">▾</b>':''}<select id="st" aria-label="Филиал">${opts}</select></label></div><span style="font-size:13px">${fmt(S.today)}</span></div>
   <div class="tiles"><button class="tile" data-f="exp"><b style="color:var(--red)" id="n_exp">–</b><span>Просрочено</span></button><button class="tile" data-f="d0"><b style="color:#b85500" id="n_d0">–</b><span>Сегодня</span></button><button class="tile" data-f="d3"><b style="color:var(--amb)" id="n_d3">–</b><span>1–3 дня</span></button><button class="tile" data-f="ok"><b id="n_ok">–</b><span>Позже</span></button></div></div>
-  <div class="nav"><button onclick="location.hash='journal'">Журнал</button>${lead?'<button onclick="location.hash=\'staff\'">Сотрудники</button>':''}${S.me.role==='owner'?'<button onclick="location.hash=\'stores\'">Настройки</button>':''}</div>
-  ${S.tags.length?`<div class="tagbar" id="tb"><button class="chip${S.tag?'':' on'}" data-tag="">Все</button>${S.tags.map(t=>`<button class="chip${S.tag===t?' on':''}" data-tag="${esc(t)}">${esc(t)}</button>`).join('')}</div>`:''}
+  <div class="nav"><button onclick="location.hash='journal'">Журнал</button>${lead?'<button onclick="location.hash=\'staff\'">Сотрудники</button>':''}${lead?'<button onclick="location.hash=\'stores\'">Настройки</button>':''}</div>
+  ${tagsOf(S.store).length?`<div class="tagbar" id="tb"><button class="chip${S.tag?'':' on'}" data-tag="">Все</button>${tagsOf(S.store).map(t=>`<button class="chip${S.tag===t?' on':''}" data-tag="${esc(t)}">${esc(t)}</button>`).join('')}</div>`:''}
   <div class="pad" id="list"><div class="empty">Загрузка…</div></div>
   <div class="bar"><button class="pri" onclick="location.hash='add'">+ Сфотографировать товар</button></div>`);
-  $('#st').onchange = e => { S.store = e.target.value; $('#stn').textContent = e.target.selectedOptions[0].textContent; try{localStorage.setItem('srok.store',S.store)}catch(_){} loadList() };
+  $('#st').onchange = e => { S.store = e.target.value; if (S.tag && !tagsOf(S.store).includes(S.tag)) S.tag=''; $('#stn').textContent = e.target.selectedOptions[0].textContent; try{localStorage.setItem('srok.store',S.store)}catch(_){} S.items=null; home() };
   document.querySelectorAll('.tile').forEach(b => b.onclick = () => { S.f = S.f===b.dataset.f ? '' : b.dataset.f; drawList() });
   document.querySelectorAll('[data-tag]').forEach(b => b.onclick = () => { S.tag = b.dataset.tag; document.querySelectorAll('[data-tag]').forEach(x=>x.classList.toggle('on',x===b)); drawList() });
   if (S.fresh && S.items) { S.fresh = false; drawList() } else loadList();
@@ -268,7 +269,7 @@ function add(){
    <h2>${edit?'Изменить товар':'Новый товар'}</h2>
    <div class="shots">${[['photo','Лицевая сторона','photo_url'],['photo2','Сторона с датой','photo2_url']].map(([k,t,u])=>{ const src=d[k]||d[u]; return `<button class="shot${src?' has':''}" data-shot="${k}"${edit?' disabled':''}>${src?`<img src="${esc(src)}" alt="${t}">`:'<span class="cam">+</span>'}<span class="cap">${src?(edit?t:t+' · переснять'):t}</span></button>` }).join('')}</div>
    <label>Название (необязательно)<input id="nm" value="${esc(d.name)}" placeholder="Кефир 2,5% 1 л"></label>
-   ${S.tags.length?`<label>Категория</label><div class="chips">${S.tags.map(t=>`<button class="chip${d.tag===t?' on':''}" data-ct="${esc(t)}">${esc(t)}</button>`).join('')}</div>`:''}
+   ${tagsOf(d.store).length?`<label>Категория</label><div class="chips">${tagsOf(d.store).map(t=>`<button class="chip${d.tag===t?' on':''}" data-ct="${esc(t)}">${esc(t)}</button>`).join('')}</div>`:''}
    ${S.stores.length>1&&!edit?`<label>Филиал<select id="sst">${S.stores.map(s=>`<option value="${esc(s.id)}"${s.id===d.store?' selected':''}>${esc(s.name)}</option>`).join('')}</select></label>`:''}
    <label>Количество *</label>
    <div class="qty"><button class="nb" id="qm" aria-label="Меньше">−</button><input id="qt" inputmode="decimal" value="${esc(d.qty??'')}" placeholder="0" aria-label="Количество"><button class="nb" id="qp" aria-label="Больше">+</button>
@@ -283,6 +284,7 @@ function add(){
   const keep = () => { d.name = $('#nm').value; d.qty = $('#qt').value.trim(); if($('#sst')) d.store=$('#sst').value };
   const step = k => { const v = Number(String($('#qt').value).replace(',','.'))||0, st = (d.unit==='кг'||d.unit==='л') ? .5 : 1; $('#qt').value = String(Math.max(0, Math.round((v+k*st)*1000)/1000)).replace('.',','); keep() };
   document.querySelectorAll('[data-ct]').forEach(b=>b.onclick=()=>{ d.tag = d.tag===b.dataset.ct ? '' : b.dataset.ct; document.querySelectorAll('[data-ct]').forEach(x=>x.classList.toggle('on',x.dataset.ct===d.tag)) });
+  if ($('#sst')) $('#sst').onchange = () => { keep(); if (d.tag && !tagsOf(d.store).includes(d.tag)) d.tag=''; add() };
   $('#qm').onclick = () => step(-1); $('#qp').onclick = () => step(1);
   document.querySelectorAll('[data-u]').forEach(b=>b.onclick=()=>{ d.unit=b.dataset.u; document.querySelectorAll('[data-u]').forEach(x=>x.classList.toggle('on',x===b)) });
   document.querySelectorAll('[data-shot]').forEach(b=>b.onclick=()=>{ keep(); S.shotFor=b.dataset.shot; $('#file').click() });
@@ -335,7 +337,7 @@ async function item(id, askRemove){
    <div class="left ${d<0?'exp':''}"><div style="display:grid"><span style="font-size:14px">${d<0?'Просрочено':'Осталось'}</span><b class="big" style="font-size:36px">${d<0?-d+' дн.':d===0?'сегодня':d+' дн.'}</b></div><div style="display:grid;text-align:right"><span style="font-size:13px">годен до</span><b>${fmt(i.expires_on)}</b></div></div>
    ${(r.removals||[]).length?`<div class="box"><b>Убрано с полки</b>${r.removals.map(x=>`<span>${x.qty!=null?esc(String(x.qty).replace('.',',')+(x.sold?' из '+String(Number(x.qty)+Number(x.sold)).replace('.',','):'')+' '+(x.unit||'шт'))+' · ':''}${esc(pn[x.removed_by]||'')}, ${new Date(x.removed_at).toLocaleString('ru-RU',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',timeZone:'Asia/Tashkent'})}</span>`).join('')}${i.status==='removed'&&i.photo_url?'<span class="sub">Фото хранятся 7 дней после того, как товар убран</span>':''}</div>`:''}
    ${i.status==='removed'?'':''}${i.status==='removed'?``:`<div class="box"><b>Напоминание</b>${rems[0]?`<span>${remLabel(rems[0])}</span><span class="sub">потом каждые 10 минут, пока товар не отмечен как убранный</span>`:'<span class="sub">не задано</span>'}</div>`}
-   ${S.me.role!=='seller'?'<button class="chip" id="del" style="justify-self:start;color:var(--red)">Удалить запись</button>':''}
+   <button class="chip" id="del" style="justify-self:start;color:var(--red)">Удалить запись</button>
   </div>
   ${i.status!=='removed'?'<div class="bar"><button id="ed">Изменить</button><button class="dark" id="rm" style="flex:2">Убрано с полки</button></div>':''}`);
   if ($('#ed')) $('#ed').onclick = () => { S.draft = {id:i.id, photo:null, photo2:null, photo_url:i.photo_url, photo2_url:i.photo2_url, name:i.name||'', tag:i.tag||'', qty: i.qty!=null?String(i.qty).replace('.',','):'', unit:i.unit||'шт', exp:i.expires_on, rem: rems.slice(0,1).map(({d,t})=>({d,t})), store:i.store_id}; location.hash='edit' };
@@ -434,17 +436,34 @@ function editStaff(p){
 // ---------- магазины (владелец) ----------
 function stores(first){
   back(!first);
-  view(`<div class="pad"><h2>Филиалы</h2>${first?'<div class="info">Добавьте филиалы, чтобы начать. Потом пригласите сотрудников и выберите каждому его филиал.</div>':''}
+  const own = S.me.role==='owner';
+  S.tgStore = S.stores.some(x=>x.id===S.tgStore) ? S.tgStore : (S.store || (S.stores[0]||{}).id);
+  const cur = S.stores.find(x=>x.id===S.tgStore);
+  view(`<div class="pad">
+  ${own?`<h2>Филиалы</h2>${first?'<div class="info">Добавьте филиалы, чтобы начать. Потом пригласите сотрудников и выберите каждому его филиал.</div>':''}
   <div id="sl" style="display:grid;gap:8px">${S.stores.map(s=>`<input data-id="${esc(s.id)}" value="${esc(s.name)}">`).join('')}<input id="new" placeholder="Новый филиал, например «Чиланзар»"></div>
-  <span class="sub">Очистите название, чтобы удалить филиал вместе с его товарами.</span>
-  ${first?'':`<h2 style="margin-top:18px">Категории</h2><span class="sub">Сотрудники выбирают категорию при добавлении товара, а на главном экране по ним можно фильтровать.</span>
-  <div id="tl" style="display:grid;gap:8px">${S.tags.map(t=>`<input data-t value="${esc(t)}">`).join('')}<input id="newt" placeholder="Новая категория"></div><span class="sub">Очистите название, чтобы удалить категорию.</span>`}</div>
+  <span class="sub">Очистите название, чтобы удалить филиал вместе с его товарами.</span>`:''}
+  ${first||!cur?'':`<h2 style="margin-top:${own?18:0}px">Категории</h2><span class="sub">У каждого филиала свой список. Сотрудники выбирают категорию при добавлении товара, на главном экране по ним можно фильтровать.</span>
+  ${S.stores.length>1?`<label>Филиал<select id="tgs">${S.stores.map(x=>`<option value="${esc(x.id)}"${x.id===cur.id?' selected':''}>${esc(x.name)}</option>`).join('')}</select></label>`:''}
+  <div id="tl" style="display:grid;gap:8px">${(cur.tags||[]).map(t=>`<input data-t value="${esc(t)}">`).join('')}<input id="newt" placeholder="Новая категория"></div><span class="sub">Очистите название, чтобы удалить категорию.</span>`}</div>
   <div class="bar"><button class="blue" id="sv">Сохранить</button></div>`);
+  const saveTags = async () => {
+    if (!$('#tl')) return;
+    const tl=[...document.querySelectorAll('[data-t]')].map(i=>i.value); if ($('#newt').value.trim()) tl.push($('#newt').value);
+    const r = await call('tags_save',{store_id:S.tgStore, tags:tl});
+    const st = S.stores.find(x=>x.id===S.tgStore); if (st) st.tags = r.tags;
+    if (S.tag && !tagsOf(S.store).includes(S.tag)) S.tag='';
+  };
+  if ($('#tgs')) $('#tgs').onchange = async e => { try{ await saveTags() }catch(err){ return toast(err.message) } S.tgStore = e.target.value; stores(first) };
   $('#sv').onclick = async () => {
-    const list = [...document.querySelectorAll('[data-id]')].map(i=>({id:i.dataset.id,name:i.value}));
-    if ($('#new').value.trim()) list.push({name:$('#new').value});
-    try{ S.stores = (await call('stores_save',{stores:list})).stores;
-      if ($('#tl')) { const tl=[...document.querySelectorAll('[data-t]')].map(i=>i.value); if ($('#newt').value.trim()) tl.push($('#newt').value); S.tags = (await call('tags_save',{tags:tl})).tags; if (!S.tags.includes(S.tag)) S.tag=''; }
+    try{
+      if (own) {
+        const list = [...document.querySelectorAll('[data-id]')].map(i=>({id:i.dataset.id,name:i.value}));
+        if ($('#new').value.trim()) list.push({name:$('#new').value});
+        await saveTags();
+        const keep = Object.fromEntries(S.stores.map(x=>[x.id,x.tags]));
+        S.stores = (await call('stores_save',{stores:list})).stores.map(x=>({...x, tags: x.tags || keep[x.id] || []}));
+      } else await saveTags();
       toast('Сохранено'); location.hash=''; route() }catch(e){ toast(e.message) }
   };
 }
