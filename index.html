@@ -87,7 +87,7 @@ const diff = (a,b) => Math.round((Date.parse(a+'T00:00:00Z') - Date.parse(b+'T00
 const addD = (d,n) => { const x = new Date(d+'T00:00:00Z'); x.setUTCDate(x.getUTCDate()+n); return x.toISOString().slice(0,10); };
 const left = d => d<0 ? 'просрочено' : d===0 ? 'сегодня' : d===1 ? '1 день' : d + ' дн.';
 const kind = d => d<0 ? 'exp' : d===0 ? 'd0' : d<=3 ? 'd3' : 'ok';
-const qtyS = i => i.qty!=null ? esc(String(i.qty).replace('.',',')+' '+(i.unit||'шт'))+' · ' : '';
+const qtyS = i => i.qty!=null ? esc(String(i.qty).replace('.',',')+(i.sold?' из '+String(Number(i.qty)+Number(i.sold)).replace('.',','):'')+' '+(i.unit||'шт'))+' · ' : '';
 const ROLE = {owner:'Владелец',director:'Менеджер',seller:'Продавец'};
 
 const S = {me:null, stores:[], today:'', store:'', items:[], f:'', draft:null};
@@ -296,23 +296,23 @@ async function item(id, askRemove){
    ${i.photo_url||i.photo2_url?`<div class="shots">${[i.photo_url,i.photo2_url].filter(Boolean).map((u,k)=>`<a class="shot has" href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" alt="${k?'Сторона с датой':'Лицевая сторона'}"></a>`).join('')}</div>`:''}
    <div><h2>${esc(i.name||'Без названия')}</h2><div class="sub">${qtyS(i)}${esc(storeName(i.store_id))}${pn[i.created_by]?' · добавил '+esc(pn[i.created_by]):''}</div></div>
    <div class="left ${d<0?'exp':''}"><div style="display:grid"><span style="font-size:14px">${d<0?'Просрочено':'Осталось'}</span><b class="big" style="font-size:36px">${d<0?-d+' дн.':d===0?'сегодня':d+' дн.'}</b></div><div style="display:grid;text-align:right"><span style="font-size:13px">годен до</span><b>${fmt(i.expires_on)}</b></div></div>
-   ${(r.removals||[]).length?`<div class="box"><b>Убрано с полки</b>${r.removals.map(x=>`<span>${x.qty!=null?esc(String(x.qty).replace('.',',')+' '+(x.unit||'шт'))+(x.sold?', продано '+esc(String(x.sold).replace('.',',')):'')+' · ':''}${esc(pn[x.removed_by]||'')}, ${new Date(x.removed_at).toLocaleString('ru-RU',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',timeZone:'Asia/Tashkent'})}</span>`).join('')}${i.status==='removed'&&i.photo_url?'<span class="sub">Фото хранятся 7 дней после того, как товар убран</span>':''}</div>`:''}
+   ${(r.removals||[]).length?`<div class="box"><b>Убрано с полки</b>${r.removals.map(x=>`<span>${x.qty!=null?esc(String(x.qty).replace('.',',')+(x.sold?' из '+String(Number(x.qty)+Number(x.sold)).replace('.',','):'')+' '+(x.unit||'шт'))+' · ':''}${esc(pn[x.removed_by]||'')}, ${new Date(x.removed_at).toLocaleString('ru-RU',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',timeZone:'Asia/Tashkent'})}</span>`).join('')}${i.status==='removed'&&i.photo_url?'<span class="sub">Фото хранятся 7 дней после того, как товар убран</span>':''}</div>`:''}
    ${i.status==='removed'?'':''}${i.status==='removed'?``:`<div class="box"><b>Напоминания</b>${rems.map(x=>`<span${x.sent?' class="sub"':''}>${remLabel(x)}${x.sent?' · отправлено':''}</span>`).join('')||'<span class="sub">не заданы</span>'}</div>`}
    ${S.me.role!=='seller'?'<button class="chip" id="del" style="justify-self:start;color:var(--red)">Удалить запись</button>':''}
   </div>
   ${i.status!=='removed'?'<div class="bar"><button id="ed">Изменить</button><button class="dark" id="rm" style="flex:2">Убрано с полки</button></div>':''}`);
   if ($('#ed')) $('#ed').onclick = () => { S.draft = {id:i.id, photo:null, photo2:null, photo_url:i.photo_url, photo2_url:i.photo2_url, name:i.name||'', qty: i.qty!=null?String(i.qty).replace('.',','):'', unit:i.unit||'шт', exp:i.expires_on, rem: rems.filter(x=>!x.sent).map(({d,t})=>({d,t})), store:i.store_id}; location.hash='edit' };
-  const doRemove = async q => { try{ const r = await call('remove',{id, qty:q}); try{tg.HapticFeedback.notificationOccurred('success')}catch(_){} toast(r.sold ? 'Убрано. Остальное отмечено как продано: ' + String(r.sold).replace('.',',') + ' ' + (i.unit||'шт') : 'Убрано с полки'); location.hash='' }catch(e){ toast(e.message) } };
+  const doRemove = async q => { try{ const r = await call('remove',{id, qty:q}); try{tg.HapticFeedback.notificationOccurred('success')}catch(_){} toast(r.sold ? 'Убрано ' + String(r.took).replace('.',',') + ' из ' + String(r.took + r.sold).replace('.',',') + ' ' + (i.unit||'шт') : 'Убрано с полки'); location.hash='' }catch(e){ toast(e.message) } };
   const askQty = () => {
     const total = i.qty!=null ? Number(i.qty) : null;
     if (total==null || total<=1) return doRemove(null);
     const u = i.unit||'шт', st = (u==='кг'||u==='л') ? .5 : 1;
     let n = total;
-    sheet(`<h2>Сколько убрали с полки?</h2><span class="sub">Было: ${String(total).replace('.',',')} ${esc(u)}. Если убрали меньше, остальное будет отмечено как проданное, и напоминания по товару прекратятся.</span><div class="info" id="qs"></div>
+    sheet(`<h2>Сколько убрали с полки?</h2><span class="sub">Было: ${String(total).replace('.',',')} ${esc(u)}. После отметки напоминания по товару прекратятся.</span><div class="info" id="qs"></div>
      <div class="qty"><button class="nb" id="qm2" aria-label="Меньше">−</button><input id="qt2" inputmode="decimal" aria-label="Сколько убрали"><button class="nb" id="qp2" aria-label="Больше">+</button><span>${esc(u)}</span></div>
      <button class="chip on" id="qall" style="justify-self:start">Всё — ${String(total).replace('.',',')} ${esc(u)}</button>
      <p class="err" id="qe"></p><button class="dark" id="qok" style="width:100%">Подтвердить</button>`);
-    const sum = () => { const sold = Math.round((total-n)*1000)/1000; $('#qs').textContent = sold>0 ? 'Убрано ' + String(n).replace('.',',') + ' ' + u + ', продано ' + String(sold).replace('.',',') + ' ' + u : 'Убрано всё: ' + String(total).replace('.',',') + ' ' + u };
+    const sum = () => { const sold = Math.round((total-n)*1000)/1000; $('#qs').textContent = sold>0 ? 'Убрано ' + String(n).replace('.',',') + ' из ' + String(total).replace('.',',') + ' ' + u : 'Убрано всё: ' + String(total).replace('.',',') + ' ' + u };
     const set = v => { n = Math.max(0, Math.min(total, Math.round(v*1000)/1000)); $('#qt2').value = String(n).replace('.',','); $('#qall').classList.toggle('on', n>=total); sum() };
     set(total);
     $('#qm2').onclick = () => set(n-st); $('#qp2').onclick = () => set(n+st); $('#qall').onclick = () => set(total);
