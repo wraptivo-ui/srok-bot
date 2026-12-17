@@ -66,6 +66,14 @@ label{display:grid;gap:5px;font-size:13px;color:var(--mute)}
 .qty{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.qty input{width:96px;text-align:center;font:700 22px system-ui,sans-serif}.qty .chips{flex:1 1 160px}
 .trow{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.trow .clock{font-size:32px;padding:0;flex:1}
 #tm{display:grid;gap:6px;margin-top:4px}
+.wheels{position:relative;display:flex;justify-content:center;align-items:center;gap:6px;height:220px;background:#fff;border-radius:14px;overflow:hidden;margin-top:6px}
+.wheels::before{content:'';position:absolute;left:14px;right:14px;top:88px;height:44px;background:#eef3f8;border-radius:10px}
+.wh{position:relative;width:84px;height:220px;overflow-y:scroll;scroll-snap-type:y mandatory;scrollbar-width:none;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;touch-action:pan-y;-webkit-mask-image:linear-gradient(transparent,#000 30%,#000 70%,transparent);mask-image:linear-gradient(transparent,#000 30%,#000 70%,transparent)}
+.wh::-webkit-scrollbar{display:none}
+.wh-pad{height:88px}
+.wh-i{height:44px;line-height:44px;text-align:center;font-size:22px;color:#8a97a6;scroll-snap-align:center;font-variant-numeric:tabular-nums;cursor:pointer}
+.wh-i.on{color:var(--ink);font-size:28px;font-weight:700}
+.colon{position:relative;font:700 28px system-ui,sans-serif;color:var(--ink)}
 </style>
 </head>
 <body>
@@ -77,7 +85,7 @@ label{display:grid;gap:5px;font-size:13px;color:var(--mute)}
 {
 const API = "https://rvwswmfuvqzhjwgcpvqa.supabase.co/functions/v1/exp-bot";
 const tg = window.Telegram && Telegram.WebApp;
-try{tg.ready();tg.expand();tg.setHeaderColor('#ffffff');tg.setBackgroundColor('#f4f8fb')}catch(e){}
+try{tg.ready();tg.expand();if(tg.disableVerticalSwipes)tg.disableVerticalSwipes();tg.setHeaderColor('#ffffff');tg.setBackgroundColor('#f4f8fb')}catch(e){}
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const MON = ['января','февраля','марта','апреля','мая','июня','июля','августа','сентября','октября','ноября','декабря'];
@@ -180,18 +188,30 @@ const atISO = r => `${r.d}T${r.t}:00+05:00`;
 const fromISO = iso => { const x = new Date(Date.parse(iso) + 5*3600e3).toISOString(); return {d:x.slice(0,10), t:x.slice(11,16)} };
 const remLabel = r => `${fmt(r.d)}, ${r.t}`;
 
-// Выбор времени: сетка часов и минут; noneLabel — вариант «без времени»
-function timeGrid(box, t, pick, noneLabel){
-  const H = Array.from({length:24},(_,k)=>pad2(k)), M = Array.from({length:12},(_,k)=>pad2(k*5));
-  const draw = () => {
-    box.innerHTML = `<div class="trow"><b>Время</b><span class="clock">${t||'—'}</span>${noneLabel?`<button class="chip${t?'':' on'}" data-none>${noneLabel}</button>`:''}</div>
-     <div class="tgrid">${H.map(h=>`<button class="cd${t&&t.slice(0,2)===h?' on':''}" data-h="${h}">${h}</button>`).join('')}</div>
-     <div class="tgrid">${M.map(m=>`<button class="cd${t&&t.slice(3)===m?' on':''}" data-mi="${m}">:${m}</button>`).join('')}</div>`;
-    box.querySelectorAll('[data-h]').forEach(b=>b.onclick=()=>{ t = b.dataset.h + ':' + (t?t.slice(3):'00'); pick(t); draw() });
-    box.querySelectorAll('[data-mi]').forEach(b=>b.onclick=()=>{ t = (t?t.slice(0,2):'08') + ':' + b.dataset.mi; pick(t); draw() });
-    const n = box.querySelector('[data-none]'); if (n) n.onclick = () => { t = null; pick(t); draw() };
-  };
-  draw();
+// Выбор времени барабанами, как в будильнике iPhone: крутятся пальцем, значение — в центральной полосе
+const WH = 44; // высота одной строки барабана
+function wheel(values, cur, onPick){
+  const el = document.createElement('div'); el.className = 'wh';
+  el.innerHTML = '<div class="wh-pad"></div>' + values.map((v,k)=>`<div class="wh-i" data-k="${k}">${v}</div>`).join('') + '<div class="wh-pad"></div>';
+  let idx = Math.max(0, values.indexOf(cur)), timer;
+  const mark = () => el.querySelectorAll('.wh-i').forEach((x,k)=>x.classList.toggle('on', k===idx));
+  el.addEventListener('scroll', () => {
+    const k = Math.min(values.length-1, Math.max(0, Math.round(el.scrollTop / WH)));
+    if (k !== idx) { idx = k; mark(); try{ tg.HapticFeedback.selectionChanged() }catch(_){} }
+    clearTimeout(timer); timer = setTimeout(() => onPick(values[idx]), 120);
+  }, {passive:true});
+  el.addEventListener('click', e => { const it = e.target.closest('.wh-i'); if (it) el.scrollTo({top: +it.dataset.k * WH, behavior:'smooth'}) });
+  requestAnimationFrame(() => { el.scrollTop = idx * WH; mark() });
+  return el;
+}
+function timeGrid(box, t, pick){
+  let v = t || '08:00';
+  const H = Array.from({length:24},(_,k)=>pad2(k)), M = Array.from({length:60},(_,k)=>pad2(k));
+  box.innerHTML = '<b>Время</b><div class="wheels"></div>';
+  const w = box.querySelector('.wheels');
+  w.append(wheel(H, v.slice(0,2), h => { v = h + v.slice(2); pick(v) }));
+  const c = document.createElement('span'); c.className = 'colon'; c.textContent = ':'; w.append(c);
+  w.append(wheel(M, v.slice(3), m => { v = v.slice(0,3) + m; pick(v) }));
 }
 
 // Шторка «Годен до»: только дата, календарь открывается на выбранной дате или на сегодня
