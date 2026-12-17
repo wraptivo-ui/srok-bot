@@ -74,6 +74,10 @@ label{display:grid;gap:5px;font-size:13px;color:var(--mute)}
 .wh-i{height:44px;line-height:44px;text-align:center;font-size:22px;color:#8a97a6;scroll-snap-align:center;font-variant-numeric:tabular-nums;cursor:pointer}
 .wh-i.on{color:var(--ink);font-size:28px;font-weight:700}
 .colon{position:relative;font:700 28px system-ui,sans-serif;color:var(--ink)}
+html.lock,html.lock body{overflow:hidden;overscroll-behavior:none}
+.sh{overscroll-behavior:contain}
+body{overflow-anchor:none}
+.photo,.shot{contain:layout}
 </style>
 </head>
 <body>
@@ -107,10 +111,15 @@ async function call(action, body={}){
   if (!r.ok || j.error) throw new Error(j.error || 'Ошибка');
   return j;
 }
-const view = h => { $('#app').innerHTML = h; window.scrollTo(0,0) };
+const view = h => {
+  const same = view.at === location.hash, y = window.scrollY;
+  $('#app').innerHTML = h;
+  window.scrollTo(0, same ? y : 0);
+  view.at = location.hash;
+};
 const storeName = id => (S.stores.find(s=>s.id===id)||{}).name || '';
 function back(on){ try{ on ? tg.BackButton.show() : tg.BackButton.hide() }catch(e){} }
-try{ tg.BackButton.onClick(()=>{ location.hash = '' }) }catch(e){}
+try{ tg.BackButton.onClick(()=>{ if (!$('#sheet').hidden) closeSheet(); else location.hash = '' }) }catch(e){}
 
 async function boot(){
   try{
@@ -168,8 +177,8 @@ function drawList(){
 const WD = ['Пн','Вт','Ср','Чт','Пт','Сб','Вс'];
 const MN = ['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
 const pad2 = n => String(n).padStart(2,'0');
-function sheet(html){ const el=$('#sheet'); el.innerHTML=`<div class="sh-bg"></div><div class="sh">${html}</div>`; el.hidden=false; el.querySelector('.sh-bg').onclick=closeSheet; try{tg.BackButton.show()}catch(_){} }
-function closeSheet(){ const el=$('#sheet'); el.hidden=true; el.innerHTML=''; back(!!location.hash.slice(1)) }
+function sheet(html){ const el=$('#sheet'); el.innerHTML=`<div class="sh-bg"></div><div class="sh">${html}</div>`; el.hidden=false; document.documentElement.classList.add('lock'); el.querySelector('.sh-bg').onclick=closeSheet; try{tg.BackButton.show()}catch(_){} }
+function closeSheet(){ const el=$('#sheet'); el.hidden=true; el.innerHTML=''; document.documentElement.classList.remove('lock'); back(!!location.hash.slice(1)) }
 function calendar(box, sel, min, max, pick){
   let ym = (sel || S.today).slice(0,7);
   const draw = () => {
@@ -233,7 +242,7 @@ function pickRem(exp, init, done){
   const r = {d: init?.d || S.today, t: init?.t || (new Date().getHours() < 8 ? '08:00' : nextHour)};
   if (exp && r.d > exp) r.d = exp;
   sheet(`<h2>Когда напомнить</h2><div id="cal"></div><div id="tm"></div>
-   <div class="info" id="rs"></div><p class="err" id="re"></p><button class="blue" id="ok" style="width:100%">Добавить напоминание</button>`);
+   <div class="info" id="rs"></div><p class="err" id="re"></p><button class="blue" id="ok" style="width:100%">Готово</button>`);
   const upd = () => { $('#rs').textContent = 'Напомню ' + remLabel(r); $('#re').textContent = '' };
   calendar($('#cal'), r.d, S.today, exp && exp>=S.today ? exp : null, d => { r.d=d; upd() });
   timeGrid($('#tm'), r.t, t => { r.t = t; upd() });
@@ -242,13 +251,11 @@ function pickRem(exp, init, done){
 }
 
 // ---------- добавление и изменение: фото → срок → напоминания ----------
-function defaultRem(exp){ return [3,1,0].map(k=>({d:addD(exp,-k), t:'08:00'})).filter(r=>Date.parse(atISO(r))>Date.now()) }
 function add(){
   S.draft = S.draft || {photo:null, photo2:null, name:'', exp:'', rem:[], store: S.store || (S.stores[0]||{}).id};
   const d = S.draft, edit = !!d.id;
   const n = d.exp ? diff(d.exp, S.today) : null;
   d.rem.sort((a,b)=>atISO(a)<atISO(b)?-1:1);
-  const quick = d.exp ? [[7,'За 7 дней'],[3,'За 3 дня'],[1,'За 1 день'],[0,'В последний день']].filter(([k])=>addD(d.exp,-k)>=S.today) : [];
   view(`<div class="pad">
    <h2>${edit?'Изменить товар':'Новый товар'}</h2>
    <div class="shots">${[['photo','Лицевая сторона','photo_url'],['photo2','Сторона с датой','photo2_url']].map(([k,t,u])=>{ const src=d[k]||d[u]; return `<button class="shot${src?' has':''}" data-shot="${k}"${edit?' disabled':''}>${src?`<img src="${esc(src)}" alt="${t}">`:'<span class="cam">+</span>'}<span class="cap">${src?(edit?t:t+' · переснять'):t}</span></button>` }).join('')}</div>
@@ -260,9 +267,7 @@ function add(){
    <label>Годен до *</label>
    <button class="datebtn${d.exp?' set':''}" id="exb">${d.exp?`<b class="big">${fmt(d.exp)} ${d.exp.slice(0,4)}</b><span>${n<0?'срок истёк':n===0?'последний день — сегодня':'через '+n+' дн.'}</span>`:'<b>Выбрать дату</b><span>откроется календарь</span>'}</button>
    <label>Когда напомнить *</label>
-   <div style="display:grid;gap:6px">${d.rem.map((r,k)=>`<div class="row"><span class="grow"><b>${remLabel(r)}</b><span class="sub">${r.d===d.exp?'последний день':d.exp?'за '+diff(d.exp,r.d)+' дн. до конца срока':''}</span></span><button class="chip" data-ed="${k}">Изменить</button><button class="chip" data-x="${k}" aria-label="Удалить напоминание">✕</button></div>`).join('') || `<div class="sub">${d.exp?'Напоминаний нет. Товар появится только в утренней сводке, когда срок истечёт.':'Сначала выберите срок годности.'}</div>`}</div>
-   ${quick.length?`<div class="chips">${quick.map(([k,t])=>`<button class="chip" data-qr="${k}">+ ${t}</button>`).join('')}</div>`:''}
-   <button class="chip" id="addr" style="justify-self:start;min-height:44px">+ Выбрать дату и время</button>
+   <button class="datebtn${d.rem[0]?' set':''}" id="remb">${d.rem[0]?`<b class="big">${fmt(d.rem[0].d)}, ${d.rem[0].t}</b><span>потом каждые 10 мин, пока не уберут</span>`:'<b>Выбрать дату и время</b><span>календарь и время</span>'}</button>
    <p class="err" id="err"></p>
   </div>
   <div class="bar"><button class="blue" id="save">Сохранить</button></div>`);
@@ -271,25 +276,23 @@ function add(){
   $('#qm').onclick = () => step(-1); $('#qp').onclick = () => step(1);
   document.querySelectorAll('[data-u]').forEach(b=>b.onclick=()=>{ d.unit=b.dataset.u; document.querySelectorAll('[data-u]').forEach(x=>x.classList.toggle('on',x===b)) });
   document.querySelectorAll('[data-shot]').forEach(b=>b.onclick=()=>{ keep(); S.shotFor=b.dataset.shot; $('#file').click() });
-  $('#exb').onclick = () => { keep(); pickExp(d.exp, v => { const first = !d.exp; d.exp = v; d.rem = d.rem.filter(r=>r.d<=v); if (first && !d.rem.length) d.rem = defaultRem(v); add() }) };
-  document.querySelectorAll('[data-qr]').forEach(b=>b.onclick=()=>{ keep(); const r={d:addD(d.exp,-b.dataset.qr), t:(d.rem[d.rem.length-1]||{}).t||'08:00'}; if(Date.parse(atISO(r))<=Date.now()) r.t=pad2(Math.min(23,new Date().getHours()+1))+':00'; if(!d.rem.some(x=>x.d===r.d&&x.t===r.t)) d.rem.push(r); add() });
-  document.querySelectorAll('[data-x]').forEach(b=>b.onclick=()=>{ keep(); d.rem.splice(+b.dataset.x,1); add() });
-  document.querySelectorAll('[data-ed]').forEach(b=>b.onclick=()=>{ keep(); const k=+b.dataset.ed; pickRem(d.exp, d.rem[k], r=>{ d.rem[k]=r; add() }) });
-  $('#addr').onclick = () => { keep(); pickRem(d.exp, null, r => { if(!d.rem.some(x=>x.d===r.d&&x.t===r.t)) d.rem.push(r); add() }) };
+  $('#exb').onclick = () => { keep(); pickExp(d.exp, v => { const first = !d.exp; d.exp = v; d.rem = d.rem.filter(r=>r.d<=v); add() }) };
+  $('#remb').onclick = () => { keep(); pickRem(d.exp, d.rem[0], r => { d.rem = [r]; add() }) };
+
   $('#save').onclick = async () => {
     keep();
     if (!edit && !d.photo) return $('#err').textContent = 'Сфотографируйте лицевую сторону товара';
     if (!edit && !d.photo2) return $('#err').textContent = 'Сфотографируйте сторону с датой';
     if (!d.exp) return $('#err').textContent = 'Выберите срок годности';
     if (!d.qty || !(Number(String(d.qty).replace(',','.'))>0)) return $('#err').textContent = 'Укажите количество';
-    if (!d.rem.length) return $('#err').textContent = 'Добавьте хотя бы одно напоминание: когда напомнить';
+    if (!d.rem.length) return $('#err').textContent = 'Выберите, когда напомнить';
     $('#save').disabled = true; $('#save').textContent = 'Сохраняю…';
     const remind_at = d.rem.map(atISO);
     try{
       if (edit) await call('update', {id:d.id, name:d.name, qty:String(d.qty).replace(',','.'), unit:d.unit||'шт', expires_on:d.exp, remind_at});
       else await call('add', {store_id:d.store, name:d.name, qty:String(d.qty).replace(',','.'), unit:d.unit||'шт', expires_on:d.exp, remind_at, photo:d.photo, photo2:d.photo2, thumb:d.thumb});
       const id = d.id; S.draft = null; try{tg.HapticFeedback.notificationOccurred('success')}catch(_){}
-      toast(remind_at.length ? 'Сохранено. Напомню ' + d.rem.map(remLabel).join('; ') : 'Сохранено');
+      toast('Сохранено. Напомню ' + remLabel(d.rem[0]));
       location.hash = edit ? 'item-'+id : '';
     }catch(e){ $('#err').textContent = e.message; $('#save').disabled=false; $('#save').textContent='Сохранить' }
   };
@@ -321,11 +324,11 @@ async function item(id, askRemove){
    <div><h2>${esc(i.name||'Без названия')}</h2><div class="sub">${qtyS(i)}${esc(storeName(i.store_id))}${pn[i.created_by]?' · добавил '+esc(pn[i.created_by]):''}</div></div>
    <div class="left ${d<0?'exp':''}"><div style="display:grid"><span style="font-size:14px">${d<0?'Просрочено':'Осталось'}</span><b class="big" style="font-size:36px">${d<0?-d+' дн.':d===0?'сегодня':d+' дн.'}</b></div><div style="display:grid;text-align:right"><span style="font-size:13px">годен до</span><b>${fmt(i.expires_on)}</b></div></div>
    ${(r.removals||[]).length?`<div class="box"><b>Убрано с полки</b>${r.removals.map(x=>`<span>${x.qty!=null?esc(String(x.qty).replace('.',',')+(x.sold?' из '+String(Number(x.qty)+Number(x.sold)).replace('.',','):'')+' '+(x.unit||'шт'))+' · ':''}${esc(pn[x.removed_by]||'')}, ${new Date(x.removed_at).toLocaleString('ru-RU',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',timeZone:'Asia/Tashkent'})}</span>`).join('')}${i.status==='removed'&&i.photo_url?'<span class="sub">Фото хранятся 7 дней после того, как товар убран</span>':''}</div>`:''}
-   ${i.status==='removed'?'':''}${i.status==='removed'?``:`<div class="box"><b>Напоминания</b>${rems.map(x=>`<span${x.sent?' class="sub"':''}>${remLabel(x)}${x.sent?' · отправлено':''}</span>`).join('')||'<span class="sub">не заданы</span>'}</div>`}
+   ${i.status==='removed'?'':''}${i.status==='removed'?``:`<div class="box"><b>Напоминание</b>${rems[0]?`<span>${remLabel(rems[0])}</span><span class="sub">потом каждые 10 минут, пока товар не отмечен как убранный</span>`:'<span class="sub">не задано</span>'}</div>`}
    ${S.me.role!=='seller'?'<button class="chip" id="del" style="justify-self:start;color:var(--red)">Удалить запись</button>':''}
   </div>
   ${i.status!=='removed'?'<div class="bar"><button id="ed">Изменить</button><button class="dark" id="rm" style="flex:2">Убрано с полки</button></div>':''}`);
-  if ($('#ed')) $('#ed').onclick = () => { S.draft = {id:i.id, photo:null, photo2:null, photo_url:i.photo_url, photo2_url:i.photo2_url, name:i.name||'', qty: i.qty!=null?String(i.qty).replace('.',','):'', unit:i.unit||'шт', exp:i.expires_on, rem: rems.filter(x=>!x.sent).map(({d,t})=>({d,t})), store:i.store_id}; location.hash='edit' };
+  if ($('#ed')) $('#ed').onclick = () => { S.draft = {id:i.id, photo:null, photo2:null, photo_url:i.photo_url, photo2_url:i.photo2_url, name:i.name||'', qty: i.qty!=null?String(i.qty).replace('.',','):'', unit:i.unit||'шт', exp:i.expires_on, rem: rems.slice(0,1).map(({d,t})=>({d,t})), store:i.store_id}; location.hash='edit' };
   const doRemove = async q => { try{ const r = await call('remove',{id, qty:q}); try{tg.HapticFeedback.notificationOccurred('success')}catch(_){} toast(r.sold ? 'Убрано ' + String(r.took).replace('.',',') + ' из ' + String(r.took + r.sold).replace('.',',') + ' ' + (i.unit||'шт') : 'Убрано с полки'); location.hash='' }catch(e){ toast(e.message) } };
   const askQty = () => {
     const total = i.qty!=null ? Number(i.qty) : null;
