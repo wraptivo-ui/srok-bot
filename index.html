@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
 <title>Сроки годности</title>
+<link rel="preconnect" href="https://rvwswmfuvqzhjwgcpvqa.supabase.co/functions/v1/exp-bot" crossorigin>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
 :root{--bg:#f4f8fb;--card:#fff;--ink:#10223a;--mute:#566679;--line:#d3dee8;--sky:#2f9fdb;--org:#ff7a1a;--red:#c62828;--amb:#8a5a00;--ambg:#fdeccc}
@@ -153,16 +154,27 @@ const storeName = id => (S.stores.find(s=>s.id===id)||{}).name || '';
 function back(on){ try{ on ? tg.BackButton.show() : tg.BackButton.hide() }catch(e){} }
 try{ tg.BackButton.onClick(()=>{ if (!$('#sheet').hidden) closeSheet(); else location.hash = '' }) }catch(e){}
 
+// Быстрый старт: сразу показываем то, что было при прошлом открытии, а свежие данные подгружаем в фоне
+const uid = (() => { try { return tg.initDataUnsafe.user.id } catch(e) { return 0 } })();
+const BOOT_KEY = 'srok.boot.' + uid;
+function applyMe(r){
+  S.me = r.me; S.stores = r.stores; S.today = r.today; S.bot = r.bot;
+  if (S.store && !S.stores.some(s=>s.id===S.store)) { S.store = ''; S.items = null }
+  else S.items = r.items;
+  if (!S.store && S.stores.length===1) S.store = S.stores[0].id;
+  S.fresh = !!S.items;
+}
 async function boot(){
+  let shown = false;
+  try { const c = uid && JSON.parse(localStorage.getItem(BOOT_KEY) || 'null'); if (c && c.me && c.me.tg_id === uid && (c.store_id||'') === (S.store||'')) { applyMe(c); route(); shown = true } } catch(e) {}
   try{
     const r = await call('me', {store_id: S.store});
-    S.me = r.me; S.stores = r.stores; S.today = r.today; S.bot = r.bot;
-    if (S.store && !S.stores.some(s=>s.id===S.store)) { S.store = ''; S.items = null }
-    else S.items = r.items;
-    if (!S.store && S.stores.length===1) S.store = S.stores[0].id;
-    S.fresh = !!S.items;
-    route();
-  }catch(e){ view(`<div class="pad"><h2>Сроки годности</h2><p class="err">${esc(e.message)}</p></div>`) }
+    try { localStorage.setItem(BOOT_KEY, JSON.stringify({...r, store_id: S.store||''})) } catch(e) {}
+    const h = location.hash.slice(1);
+    // Если человек уже начал вводить товар — не перерисовываем форму, только обновляем данные
+    if (shown && (h==='add' || h==='edit' || !$('#sheet').hidden)) { S.me = r.me; S.stores = r.stores; S.today = r.today; S.bot = r.bot; return }
+    applyMe(r); route();
+  }catch(e){ if (!shown) view(`<div class="pad"><h2>Сроки годности</h2><p class="err">${esc(e.message)}</p></div>`); else toast(e.message) }
 }
 window.addEventListener('hashchange', route);
 function route(){
