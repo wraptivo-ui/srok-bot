@@ -518,20 +518,24 @@ function trow(t, R, isNew){
 function stores(first){
   back(!first);
   const own = S.me.role==='owner';
-  S.tgStore = S.stores.some(x=>x.id===S.tgStore) ? S.tgStore : (S.store || (S.stores[0]||{}).id);
-  const cur = S.stores.find(x=>x.id===S.tgStore);
+  const many = S.stores.length>1;
+  S.tgStore = (S.tgStore==='__all' && many) || S.stores.some(x=>x.id===S.tgStore) ? S.tgStore : (many ? '__all' : (S.stores[0]||{}).id);
+  // «Все филиалы»: общий список (все категории всех филиалов) — при сохранении применяется ко всем филиалам
+  const cur = S.tgStore==='__all'
+    ? {id:'__all', tags:[...new Set(S.stores.flatMap(x=>x.tags||[]))], tag_rules:Object.assign({}, ...S.stores.slice().reverse().map(x=>x.tag_rules||{}))}
+    : S.stores.find(x=>x.id===S.tgStore);
   view(`<div class="pad">
   ${own?`<h2>Филиалы</h2>${first?'<div class="info">Добавьте первый филиал, чтобы начать. Потом пригласите сотрудников и выберите каждому его филиал.</div>':''}
   <div style="display:grid;gap:8px;grid-template-columns:1fr 1fr">${S.stores.map(s=>`<input data-id="${esc(s.id)}" value="${esc(s.name)}" aria-label="Название филиала">`).join('')}</div>
   <div style="display:flex;gap:8px"><input id="new" placeholder="Название нового филиала" enterkeyhint="done"><button class="blue" id="addst" style="flex:none;width:auto;padding:0 16px">Добавить</button></div>
   ${S.stores.length?'<span class="sub">Чтобы переименовать филиал, измените название и нажмите «Сохранить». Чтобы удалить, очистите название и нажмите «Сохранить».</span>':''}`:''}
-  ${first||!cur?'':`<h2 style="margin-top:${own?18:0}px">Категории</h2><span class="sub">У каждого филиала свой список. Сотрудники выбирают категорию при добавлении товара, на главном экране по ним можно фильтровать.</span>
-  ${S.stores.length>1?`<label>Филиал<select id="tgs">${S.stores.map(x=>`<option value="${esc(x.id)}"${x.id===cur.id?' selected':''}>${esc(x.name)}</option>`).join('')}</select></label>`:''}
-  <div id="tl" style="display:grid;gap:10px">${(cur.tags||[]).map(t=>trow(t, ruleOf(cur.id,t))).join('')}${trow('', defRule(''), true)}</div><span class="sub">Для каждой категории задайте, когда напоминать: время подставится само при добавлении товара (сотрудник может поменять его вручную). Очистите название, чтобы удалить категорию.</span>`}</div>
+  ${first||!cur?'':`<h2 style="margin-top:${own?18:0}px">Категории</h2><span class="sub">Сотрудники выбирают категорию при добавлении товара, на главном экране по ним можно фильтровать.</span>
+  ${many?`<label>Филиал<select id="tgs"><option value="__all"${cur.id==='__all'?' selected':''}>Все филиалы</option>${S.stores.map(x=>`<option value="${esc(x.id)}"${x.id===cur.id?' selected':''}>${esc(x.name)}</option>`).join('')}</select></label>`:''}
+  ${cur.id==='__all'?'<div class="info">Изменения применятся ко всем филиалам: список категорий и время напоминаний станут одинаковыми везде. Чтобы настроить один филиал отдельно, выберите его в списке.</div>':''}
+  <div id="tl" style="display:grid;gap:10px">${(cur.tags||[]).map(t=>trow(t, (cur.tag_rules||{})[t] || defRule(t))).join('')}${trow('', defRule(''), true)}</div><span class="sub">Для каждой категории задайте, когда напоминать: время подставится само при добавлении товара (сотрудник может поменять его вручную). Очистите название, чтобы удалить категорию.</span>`}</div>
   ${S.stores.length?'<div class="bar"><button class="blue" id="sv">Сохранить</button></div>':''}`);
   const busy = (btn, on, text) => { if (!btn) return; btn.disabled = on; if (text) btn.textContent = text };
-  const saveTags = async () => {
-    if (!$('#tl')) return;
+  const readTags = () => {
     const tl=[], rules={};
     document.querySelectorAll('#tl .trow').forEach(row => {
       const name = row.querySelector('input:not([type=time])').value.trim(); if (!name) return;
@@ -539,8 +543,16 @@ function stores(first){
       const R = {days:+row.querySelector('[data-days]').value, time:row.querySelector('[data-time]').value || '23:30'}, D = defRule(name);
       if (R.days!==D.days || R.time!==D.time) rules[name] = R;
     });
+    return {tl, rules};
+  };
+  const snap = $('#tl') ? JSON.stringify(readTags()) : '';
+  // Сохраняем категории, только если их действительно изменили (чтобы «Все филиалы» не перезаписывали филиалы зря)
+  const saveTags = async () => {
+    if (!$('#tl')) return;
+    const {tl, rules} = readTags();
+    if (JSON.stringify({tl, rules}) === snap) return;
     const r = await call('tags_save',{store_id:S.tgStore, tags:tl, rules});
-    const st = S.stores.find(x=>x.id===S.tgStore); if (st) { st.tags = r.tags; st.tag_rules = r.tag_rules || {} }
+    (S.tgStore==='__all' ? S.stores : S.stores.filter(x=>x.id===S.tgStore)).forEach(st => { st.tags = r.tags.slice(); st.tag_rules = {...(r.tag_rules || {})} });
     if (S.tag && !tagsOf(S.store).includes(S.tag)) S.tag='';
   };
   const reload = list => { const keep = Object.fromEntries(S.stores.map(x=>[x.id,x])); S.stores = list.map(x=>({...x, tags: x.tags || keep[x.id]?.tags || [], tag_rules: x.tag_rules || keep[x.id]?.tag_rules || {}})); };
