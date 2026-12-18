@@ -119,7 +119,7 @@ function hydrate(root){
 }
 // Чистим кэш, если он разросся (больше 600 картинок — удаляем самые старые)
 new MutationObserver(() => hydrate()).observe(document.getElementById('app'), {childList:true, subtree:true});
-(async()=>{ try{ const c = await caches.open(IMGC), ks = await c.keys(); if (ks.length > 600) for (const k of ks.slice(0, ks.length-450)) await c.delete(k) }catch(_){} })();
+(async()=>{ try{ const c = await caches.open(IMGC), ks = await c.keys(); if (ks.length > 3000) for (const k of ks.slice(0, ks.length-2500)) await c.delete(k) }catch(_){} })();
 const RO = () => S.me && S.me.role==='viewer'; // наблюдатель: только просмотр
 
 const S = {me:null, stores:[], today:'', store:'', items:[], f:'', tag:'', tags:[], draft:null};
