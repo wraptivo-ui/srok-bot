@@ -102,6 +102,24 @@ const left = d => d<0 ? 'просрочено' : d===0 ? 'сегодня' : d===
 const kind = d => d<0 ? 'exp' : d===0 ? 'd0' : d<=3 ? 'd3' : 'ok';
 const qtyS = i => i.qty!=null ? esc(String(i.qty).replace('.',',')+(i.sold?' из '+String(Number(i.qty)+Number(i.sold)).replace('.',','):'')+' '+(i.unit||'шт'))+' · ' : '';
 const ROLE = {owner:'Владелец',director:'Менеджер',seller:'Продавец',viewer:'Наблюдатель'};
+// Кэш фото на телефоне: превью и фото скачиваются один раз, дальше берутся из памяти телефона
+const IMGC = 'srok-img-v1', imgMem = {};
+async function cachedImg(key, url){
+  if (!key) return url;
+  if (imgMem[key]) return imgMem[key];
+  try{
+    const c = await caches.open(IMGC), req = new Request('/img/'+encodeURIComponent(key));
+    let res = await c.match(req);
+    if (!res) { const r = await fetch(url); if (!r.ok) return url; await c.put(req, r.clone()); res = r; }
+    return imgMem[key] = URL.createObjectURL(await res.blob());
+  }catch(_){ return url }
+}
+function hydrate(root){
+  (root||document).querySelectorAll('img[data-k]').forEach(async im => { const k = im.dataset.k, u = im.dataset.u; im.removeAttribute('data-k'); im.src = await cachedImg(k, u); });
+}
+// Чистим кэш, если он разросся (больше 600 картинок — удаляем самые старые)
+new MutationObserver(() => hydrate()).observe(document.getElementById('app'), {childList:true, subtree:true});
+(async()=>{ try{ const c = await caches.open(IMGC), ks = await c.keys(); if (ks.length > 600) for (const k of ks.slice(0, ks.length-450)) await c.delete(k) }catch(_){} })();
 const RO = () => S.me && S.me.role==='viewer'; // наблюдатель: только просмотр
 
 const S = {me:null, stores:[], today:'', store:'', items:[], f:'', tag:'', tags:[], draft:null};
@@ -180,7 +198,7 @@ function drawList(){
   for (const k in c){ const el=$('#n_'+k); if(el) el.textContent=c[k] }
   document.querySelectorAll('.tile').forEach(b=>b.classList.toggle('on', b.dataset.f===S.f));
   const a = tagged.filter(i => !S.f || kind(diff(i.expires_on,S.today))===S.f);
-  $('#list').innerHTML = a.length ? a.map(i => { const d=diff(i.expires_on,S.today); return `<button class="row" onclick="location.hash='item-${esc(i.id)}'">${i.photo_url?`<img class="thumb" src="${esc(i.photo_url)}" alt="" loading="lazy" decoding="async">`:'<span class="thumb"></span>'}<span class="grow"><b>${esc(i.name||'Без названия')}${i.tag?`<span class="tg">${esc(i.tag)}</span>`:''}</b><span class="sub">${qtyS(i)}до ${fmt(i.expires_on)}${!S.store&&S.stores.length>1?' · '+esc(storeName(i.store_id)):''}</span></span><span class="pill ${kind(d)}">${left(d)}</span></button>` }).join('')
+  $('#list').innerHTML = a.length ? a.map(i => { const d=diff(i.expires_on,S.today); return `<button class="row" onclick="location.hash='item-${esc(i.id)}'">${i.photo_url?`<img class="thumb" data-k="${esc(i.thumb_path||i.photo_path||'')}" data-u="${esc(i.photo_url)}" alt="" decoding="async">`:'<span class="thumb"></span>'}<span class="grow"><b>${esc(i.name||'Без названия')}${i.tag?`<span class="tg">${esc(i.tag)}</span>`:''}</b><span class="sub">${qtyS(i)}до ${fmt(i.expires_on)}${!S.store&&S.stores.length>1?' · '+esc(storeName(i.store_id)):''}</span></span><span class="pill ${kind(d)}">${left(d)}</span></button>` }).join('')
    : `<div class="empty">${tagged.length||S.items.length?'В этой группе ничего нет.':(RO()?'Товаров пока нет.':'Товаров пока нет. Нажмите «Сфотографировать товар».')}</div>`;
 }
 
@@ -331,8 +349,8 @@ $('#file').onchange = e => {
       c.width = Math.round(img.width*k); c.height = Math.round(img.height*k);
       c.getContext('2d').drawImage(img,0,0,c.width,c.height); return c.toDataURL('image/jpeg', q) };
     const key = S.shotFor||'photo';
-    S.draft[key] = shrink(1024, .72);
-    if (key==='photo') S.draft.thumb = shrink(200, .7);
+    S.draft[key] = shrink(880, .58);
+    if (key==='photo') S.draft.thumb = shrink(160, .6);
     URL.revokeObjectURL(img.src); add();
   }; img.src = URL.createObjectURL(f);
 };
@@ -347,10 +365,10 @@ async function item(id, askRemove){
     .concat((i.remind_days||[]).map(k=>({d:addD(i.expires_on,-k), t:pad2(i.remind_hour)+':00', sent: sent.has('d'+k)})))
     .sort((a,b)=>atISO(a)<atISO(b)?-1:1);
   view(`<div class="pad">
-   ${i.photo_url||i.photo2_url?`<div class="shots">${[i.photo_url,i.photo2_url].filter(Boolean).map((u,k)=>`<a class="shot has" href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" alt="${k?'Сторона с датой':'Лицевая сторона'}"></a>`).join('')}</div>`:''}
+   ${i.photo_url||i.photo2_url?`<div class="shots">${[[i.photo_url,i.photo_path],[i.photo2_url,i.photo2_path]].filter(x=>x[0]).map(([u,pk],k)=>`<a class="shot has" href="${esc(u)}" target="_blank" rel="noopener"><img data-k="${esc(pk||'')}" data-u="${esc(u)}" alt="${k?'Сторона с датой':'Лицевая сторона'}"></a>`).join('')}</div>`:''}
    <div><h2>${esc(i.name||'Без названия')}${i.tag?`<span class="tg">${esc(i.tag)}</span>`:''}</h2><div class="sub">${qtyS(i)}${esc(storeName(i.store_id))}${pn[i.created_by]?' · добавил '+esc(pn[i.created_by]):''}</div></div>
    <div class="left ${d<0?'exp':''}"><div style="display:grid"><span style="font-size:14px">${d<0?'Просрочено':'Осталось'}</span><b class="big" style="font-size:36px">${d<0?-d+' дн.':d===0?'сегодня':d+' дн.'}</b></div><div style="display:grid;text-align:right"><span style="font-size:13px">годен до</span><b>${fmt(i.expires_on)}</b></div></div>
-   ${(r.removals||[]).length?`<div class="box"><b>Убрано с полки</b>${r.removals.map(x=>`<span>${x.qty!=null?esc(String(x.qty).replace('.',',')+(x.sold?' из '+String(Number(x.qty)+Number(x.sold)).replace('.',','):'')+' '+(x.unit||'шт'))+' · ':''}${esc(pn[x.removed_by]||'')}, ${new Date(x.removed_at).toLocaleString('ru-RU',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',timeZone:'Asia/Tashkent'})}</span>`).join('')}${i.status==='removed'&&i.photo_url?'<span class="sub">Фото хранятся 7 дней после того, как товар убран</span>':''}</div>`:''}
+   ${(r.removals||[]).length?`<div class="box"><b>Убрано с полки</b>${r.removals.map(x=>`<span>${x.qty!=null?esc(String(x.qty).replace('.',',')+(x.sold?' из '+String(Number(x.qty)+Number(x.sold)).replace('.',','):'')+' '+(x.unit||'шт'))+' · ':''}${esc(pn[x.removed_by]||'')}, ${new Date(x.removed_at).toLocaleString('ru-RU',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',timeZone:'Asia/Tashkent'})}</span>`).join('')}${i.status==='removed'&&i.photo_url?'<span class="sub">Фото хранятся 3 дня после того, как товар убран</span>':''}</div>`:''}
    ${i.status==='removed'?'':''}${i.status==='removed'?``:`<div class="box"><b>Напоминание</b>${rems[0]?`<span>${remLabel(rems[0])}</span><span class="sub">потом каждые 10 минут, пока товар не отмечен как убранный</span>`:'<span class="sub">не задано</span>'}</div>`}
    ${RO()?'':'<button class="chip" id="del" style="justify-self:start;color:var(--red)">Удалить запись</button>'}
   </div>
@@ -390,7 +408,7 @@ async function journal(days){
     const by = {}; r.all.forEach(x=>by[x.store_id]=(by[x.store_id]||0)+1);
     const max = Math.max(1,...Object.values(by));
     $('#jr').innerHTML = `<div class="box"><b>Отметок «убрано»: ${r.all.length}</b>${Object.entries(by).sort((a,b)=>b[1]-a[1]).map(([s,v])=>`<div class="hb"><span>${esc(storeName(s))}</span><i><i style="width:${v/max*100}%"></i></i><b style="text-align:right">${v}</b></div>`).join('')}</div>
-    <div style="display:grid;gap:8px;margin-top:12px">${r.items.map(i=>`<button class="row" onclick="location.hash='item-${esc(i.id)}'">${i.photo_url?`<img class="thumb" src="${esc(i.photo_url)}" alt="" loading="lazy" decoding="async">`:'<span class="thumb"></span>'}<span class="grow"><b>${esc(i.name||'Без названия')}</b><span class="sub">${qtyS(i)}${esc(storeName(i.store_id))} · ${esc(pn[i.removed_by]||'')}</span></span><span class="sub">${new Date(i.removed_at).toLocaleString('ru-RU',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',timeZone:'Asia/Tashkent'})}</span></button>`).join('') || '<div class="empty">За этот период ничего не убирали.</div>'}</div>`;
+    <div style="display:grid;gap:8px;margin-top:12px">${r.items.map(i=>`<button class="row" onclick="location.hash='item-${esc(i.id)}'">${i.photo_url?`<img class="thumb" data-k="${esc(i.thumb_path||i.photo_path||'')}" data-u="${esc(i.photo_url)}" alt="" decoding="async">`:'<span class="thumb"></span>'}<span class="grow"><b>${esc(i.name||'Без названия')}</b><span class="sub">${qtyS(i)}${esc(storeName(i.store_id))} · ${esc(pn[i.removed_by]||'')}</span></span><span class="sub">${new Date(i.removed_at).toLocaleString('ru-RU',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',timeZone:'Asia/Tashkent'})}</span></button>`).join('') || '<div class="empty">За этот период ничего не убирали.</div>'}</div>`;
   }catch(e){ $('#jr').innerHTML = `<p class="err">${esc(e.message)}</p>` }
 }
 
