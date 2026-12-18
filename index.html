@@ -22,6 +22,16 @@ label{display:grid;gap:5px;font-size:13px;color:var(--mute)}
 .tile{background:#fff;border-radius:12px;padding:10px 8px;color:var(--ink);text-align:left;min-height:auto;display:block;font-weight:400;border:2px solid transparent}
 .tile b{display:block;font:700 28px/1 system-ui,sans-serif}.tile span{font-size:12px;color:var(--mute)}
 .tile.on{border-color:var(--org)}
+.trow{display:grid;gap:6px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:8px}
+.trow .tr{display:flex;align-items:center;gap:6px;font-size:14px;color:var(--mute)}
+.trow .tr select,.trow .tr input{width:auto;min-width:0;flex:1;min-height:38px;padding:4px 8px}
+details.grp{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:0 10px}
+details.grp .row{background:var(--bg)}
+details.grp summary{display:flex;align-items:center;gap:8px;padding:14px 4px;cursor:pointer;list-style:none;font-size:16px}
+details.grp summary::-webkit-details-marker{display:none}
+details.grp summary::after{content:'›';margin-left:6px;font-size:22px;line-height:1;transition:transform .2s;color:#888}
+details.grp[open] summary::after{transform:rotate(90deg)}
+details.grp .cnt{margin-left:auto;background:var(--bg);border-radius:10px;padding:2px 9px;font-size:13px;color:#555}
 .row{display:flex;align-items:center;gap:10px;background:#fff;border-radius:12px;padding:8px 10px;width:100%;text-align:left;font-weight:400;min-height:auto}
 .thumb{width:46px;height:58px;border-radius:8px;object-fit:cover;background:#dde6ee;flex:none}
 .grow{flex:1;display:flex;flex-direction:column}.grow b{font-weight:600}.sub{font-size:13px;color:var(--mute)}
@@ -224,13 +234,15 @@ function calendar(box, sel, min, max, pick){
 }
 const atISO = r => `${r.d}T${r.t}:00+05:00`;
 // Напоминание по умолчанию: молочка — за 3 дня, остальное — за 2 дня до срока, в 23:30.
-// Если это время уже прошло — сегодня в 23:30, а если и оно прошло — через 5 минут.
+// Для категории филиала можно задать своё правило (в настройках). Если время уже прошло — сегодня в то же время, а если и оно прошло — через 5 минут.
 const isDairy = t => /молоч/i.test(t||'');
+const defRule = t => ({days: isDairy(t) ? 3 : 2, time:'23:30'});
+const ruleOf = (storeId, tag) => { const st = S.stores.find(s=>s.id===storeId) || {}; return (tag && (st.tag_rules||{})[tag]) || defRule(tag) };
 function autoRem(d){
   if (!d.exp) return null;
-  const days = isDairy(d.tag) ? 3 : 2;
-  let r = {d: addD(d.exp, -days), t:'23:30', auto:days};
-  if (Date.parse(atISO(r)) <= Date.now()) r = {d:S.today, t:'23:30', auto:days, late:1};
+  const R = ruleOf(d.store, d.tag), days = R.days;
+  let r = {d: addD(d.exp, -days), t:R.time, auto:days};
+  if (Date.parse(atISO(r)) <= Date.now()) r = {d:S.today, t:R.time, auto:days, late:1};
   if (Date.parse(atISO(r)) <= Date.now()) { const x = new Date(Date.now() + 5*60e3 + 5*3600e3); r = {d:x.toISOString().slice(0,10), t:x.toISOString().slice(11,16), auto:days, late:1}; }
   return r;
 }
@@ -310,7 +322,7 @@ function add(){
    <label>Годен до *</label>
    <button class="datebtn${d.exp?' set':''}" id="exb">${d.exp?`<b class="big">${fmt(d.exp)} ${d.exp.slice(0,4)}</b><span>${n<0?'срок истёк':n===0?'последний день — сегодня':'через '+n+' дн.'}</span>`:'<b>Выбрать дату</b><span>откроется календарь</span>'}</button>
    <label>Когда напомнить *</label>
-   <button class="datebtn${d.rem[0]?' set':''}" id="remb">${d.rem[0]?`<b class="big">${fmt(d.rem[0].d)}, ${d.rem[0].t}</b><span>${d.rem[0].auto?(d.rem[0].late?`авто: до срока меньше ${d.rem[0].auto} дн., напомню сегодня · `:`авто: за ${d.rem[0].auto} дня до срока${isDairy(d.tag)?' (молочка)':''} · `):''}потом каждые 10 мин, пока не уберут</span>`:'<b>Выбрать дату и время</b><span>календарь и время</span>'}</button>
+   <button class="datebtn${d.rem[0]?' set':''}" id="remb">${d.rem[0]?`<b class="big">${fmt(d.rem[0].d)}, ${d.rem[0].t}</b><span>${d.rem[0].auto!==undefined?(d.rem[0].late?`авто: время по правилу уже прошло, напомню сегодня · `:`авто: ${d.rem[0].auto?'за '+d.rem[0].auto+' дн. до срока':'в день срока'}${d.tag?' ('+esc(d.tag)+')':''} · `):''}потом каждые 10 мин, пока не уберут</span>`:'<b>Выбрать дату и время</b><span>календарь и время</span>'}</button>
    <p class="err" id="err"></p>
   </div>
   <div class="bar"><button class="blue" id="save">Сохранить</button></div>`);
@@ -457,8 +469,9 @@ async function staff(){
   const canEdit = p => !RO() && p.role!=='owner' && p.tg_id!==S.me.tg_id && (owner || p.role==='seller');
   const byStore = {};
   r.staff.forEach(p => (p.role==='owner'||p.role==='viewer' ? ['__all'] : p.store_ids).forEach(id => (byStore[id]=byStore[id]||[]).push(p)));
-  const groups = [['__all','Вся сеть']].concat(S.stores.map(s=>[s.id,s.name])).filter(([id])=>byStore[id]);
-  $('#sl').innerHTML = `<div style="display:grid;gap:14px">${groups.map(([id,nm])=>`<div style="display:grid;gap:6px"><b>${esc(nm)}</b>${byStore[id].map(p=>`<div class="row"><span class="grow"><b>${esc(p.name)}${p.tg_id===S.me.tg_id?' (вы)':''}</b><span class="sub">${ROLE[p.role]}${p.role==='director'&&p.store_ids.length>1?' · '+p.store_ids.length+' филиала':''}</span></span>${canEdit(p)?`<button class="chip" data-e="${p.tg_id}">Изменить</button>`:''}</div>`).join('')}</div>`).join('')}</div>
+  const groups = [['__all','Вся сеть']].concat(S.stores.map(s=>[s.id,s.name])).filter(([id])=>id!=='__all'||byStore[id]);
+  const one = groups.length===1;
+  $('#sl').innerHTML = `<div style="display:grid;gap:8px">${groups.map(([id,nm])=>`<details class="grp"${one?' open':''}><summary><b>${esc(nm)}</b><span class="cnt">${(byStore[id]||[]).length}</span></summary><div style="display:grid;gap:6px;padding:4px 0 6px">${(byStore[id]||[]).length?'':'<span class="sub">Сотрудников пока нет</span>'}${(byStore[id]||[]).map(p=>`<div class="row"><span class="grow"><b>${esc(p.name)}${p.tg_id===S.me.tg_id?' (вы)':''}</b><span class="sub">${ROLE[p.role]}${p.role==='director'&&p.store_ids.length>1?' · '+p.store_ids.length+' филиала':''}</span></span>${canEdit(p)?`<button class="chip" data-e="${p.tg_id}">Изменить</button>`:''}</div>`).join('')}</div></details>`).join('')}</div>
   ${RO()?'':`<div class="box" style="margin-top:14px"><b>Пригласить сотрудника</b>
    ${owner?`<div class="chips"><button class="chip on" data-r="seller">Продавец</button><button class="chip" data-r="director">Менеджер</button><button class="chip" data-r="viewer">Наблюдатель</button></div>`:''}
    <div id="ist" style="display:grid;gap:6px"></div>
@@ -495,6 +508,13 @@ function editStaff(p){
 }
 
 // ---------- магазины (владелец) ----------
+// Строка категории: название + правило напоминания «за N дн. в ЧЧ:ММ»
+const DAYS_OPT = [0,1,2,3,4,5,6,7,10,14,21,30];
+function trow(t, R, isNew){
+  const opts = [...new Set([...DAYS_OPT, R.days])].sort((a,b)=>a-b);
+  return `<div class="trow"${isNew?' id="newrow"':''}><input ${isNew?'id="newt" placeholder="Новая категория"':'data-t'} value="${esc(t)}">
+   <div class="tr"><span>🔔</span><select data-days aria-label="За сколько дней">${opts.map(n=>`<option value="${n}"${n===R.days?' selected':''}>${n?'за '+n+' дн.':'в день срока'}</option>`).join('')}</select><span>в</span><input type="time" data-time value="${esc(R.time)}" aria-label="Время"></div></div>`;
+}
 function stores(first){
   back(!first);
   const own = S.me.role==='owner';
@@ -502,22 +522,28 @@ function stores(first){
   const cur = S.stores.find(x=>x.id===S.tgStore);
   view(`<div class="pad">
   ${own?`<h2>Филиалы</h2>${first?'<div class="info">Добавьте первый филиал, чтобы начать. Потом пригласите сотрудников и выберите каждому его филиал.</div>':''}
-  <div style="display:grid;gap:8px">${S.stores.map(s=>`<input data-id="${esc(s.id)}" value="${esc(s.name)}" aria-label="Название филиала">`).join('')}</div>
+  <div style="display:grid;gap:8px;grid-template-columns:1fr 1fr">${S.stores.map(s=>`<input data-id="${esc(s.id)}" value="${esc(s.name)}" aria-label="Название филиала">`).join('')}</div>
   <div style="display:flex;gap:8px"><input id="new" placeholder="Название нового филиала" enterkeyhint="done"><button class="blue" id="addst" style="flex:none;width:auto;padding:0 16px">Добавить</button></div>
   ${S.stores.length?'<span class="sub">Чтобы переименовать филиал, измените название и нажмите «Сохранить». Чтобы удалить, очистите название и нажмите «Сохранить».</span>':''}`:''}
   ${first||!cur?'':`<h2 style="margin-top:${own?18:0}px">Категории</h2><span class="sub">У каждого филиала свой список. Сотрудники выбирают категорию при добавлении товара, на главном экране по ним можно фильтровать.</span>
   ${S.stores.length>1?`<label>Филиал<select id="tgs">${S.stores.map(x=>`<option value="${esc(x.id)}"${x.id===cur.id?' selected':''}>${esc(x.name)}</option>`).join('')}</select></label>`:''}
-  <div id="tl" style="display:grid;gap:8px">${(cur.tags||[]).map(t=>`<input data-t value="${esc(t)}">`).join('')}<input id="newt" placeholder="Новая категория"></div><span class="sub">Очистите название, чтобы удалить категорию.</span>`}</div>
+  <div id="tl" style="display:grid;gap:10px">${(cur.tags||[]).map(t=>trow(t, ruleOf(cur.id,t))).join('')}${trow('', defRule(''), true)}</div><span class="sub">Для каждой категории задайте, когда напоминать: время подставится само при добавлении товара (сотрудник может поменять его вручную). Очистите название, чтобы удалить категорию.</span>`}</div>
   ${S.stores.length?'<div class="bar"><button class="blue" id="sv">Сохранить</button></div>':''}`);
   const busy = (btn, on, text) => { if (!btn) return; btn.disabled = on; if (text) btn.textContent = text };
   const saveTags = async () => {
     if (!$('#tl')) return;
-    const tl=[...document.querySelectorAll('[data-t]')].map(i=>i.value); if ($('#newt').value.trim()) tl.push($('#newt').value);
-    const r = await call('tags_save',{store_id:S.tgStore, tags:tl});
-    const st = S.stores.find(x=>x.id===S.tgStore); if (st) st.tags = r.tags;
+    const tl=[], rules={};
+    document.querySelectorAll('#tl .trow').forEach(row => {
+      const name = row.querySelector('input:not([type=time])').value.trim(); if (!name) return;
+      tl.push(name);
+      const R = {days:+row.querySelector('[data-days]').value, time:row.querySelector('[data-time]').value || '23:30'}, D = defRule(name);
+      if (R.days!==D.days || R.time!==D.time) rules[name] = R;
+    });
+    const r = await call('tags_save',{store_id:S.tgStore, tags:tl, rules});
+    const st = S.stores.find(x=>x.id===S.tgStore); if (st) { st.tags = r.tags; st.tag_rules = r.tag_rules || {} }
     if (S.tag && !tagsOf(S.store).includes(S.tag)) S.tag='';
   };
-  const reload = list => { const keep = Object.fromEntries(S.stores.map(x=>[x.id,x.tags])); S.stores = list.map(x=>({...x, tags: x.tags || keep[x.id] || []})); };
+  const reload = list => { const keep = Object.fromEntries(S.stores.map(x=>[x.id,x])); S.stores = list.map(x=>({...x, tags: x.tags || keep[x.id]?.tags || [], tag_rules: x.tag_rules || keep[x.id]?.tag_rules || {}})); };
   // «Добавить» — сразу создаёт филиал и остаётся на этом экране
   if ($('#addst')) {
     const addSt = async () => {
