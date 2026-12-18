@@ -368,11 +368,22 @@ $('#file').onchange = e => {
   const f = e.target.files[0]; e.target.value=''; if (!f) return;
   const img = new Image(); img.onload = () => { usePic(img, img.width, img.height); URL.revokeObjectURL(img.src) }; img.src = URL.createObjectURL(f);
 };
-// Встроенная камера: на Android Telegram вместо камеры открывает «Файлы/Галерея», поэтому снимаем прямо в приложении
-let camStream = null;
-function closeCam(){ if (camStream) camStream.getTracks().forEach(t=>t.stop()); camStream=null; const o=document.getElementById('cam'); if(o) o.remove() }
+// Встроенная камера: на Android Telegram вместо камеры открывает «Файлы/Галерея», поэтому снимаем прямо в приложении.
+// Разрешение на камеру спрашивается один раз: поток камеры не закрываем после снимка, а держим, пока открыто приложение
+// (выключаем после 10 минут без съёмки или когда приложение свёрнуто — чтобы не садить батарею).
+let camStream = null, camIdle = 0, camDenied = false;
+const camLive = () => camStream && camStream.getVideoTracks().some(t => t.readyState === 'live');
+function stopCam(){ if (camStream) camStream.getTracks().forEach(t=>t.stop()); camStream = null; clearTimeout(camIdle) }
+function closeCam(){
+  const o = document.getElementById('cam'); if (o) { const v = o.querySelector('video'); if (v) v.srcObject = null; o.remove() }
+  clearTimeout(camIdle); camIdle = setTimeout(stopCam, 10*60e3);
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden && !document.getElementById('cam')) stopCam() });
 async function openCam(){
-  if (!navigator.mediaDevices?.getUserMedia) return $('#file').click();
+  if (!navigator.mediaDevices?.getUserMedia || camDenied) return $('#file').click();
+  // Если доступ к камере уже запрещён — сразу открываем выбор фото, не спрашивая снова
+  try { const p = await navigator.permissions?.query({name:'camera'}); if (p?.state === 'denied') { camDenied = true; return $('#file').click() } } catch(e) {}
+  clearTimeout(camIdle);
   const o = document.createElement('div'); o.id='cam';
   o.style.cssText='position:fixed;inset:0;z-index:9999;background:#000;display:flex;flex-direction:column';
   o.innerHTML = `<video playsinline muted autoplay style="flex:1;width:100%;object-fit:cover;min-height:0"></video>
@@ -387,10 +398,13 @@ async function openCam(){
   o.querySelector('#camGal').onclick = () => { closeCam(); $('#file').click() };
   o.querySelector('#camShot').onclick = () => { if (!v.videoWidth) return; const w=v.videoWidth, h=v.videoHeight; usePic(v, w, h); closeCam() };
   try {
-    camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
+    if (!camLive()) camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
     if (!document.getElementById('cam')) return closeCam();
     v.srcObject = camStream; await v.play().catch(()=>{});
-  } catch(e) { closeCam(); $('#file').click() }
+  } catch(e) {
+    if (e && (e.name === 'NotAllowedError' || e.name === 'SecurityError')) camDenied = true;
+    stopCam(); const x = document.getElementById('cam'); if (x) x.remove(); $('#file').click();
+  }
 }
 
 // ---------- карточка ----------
