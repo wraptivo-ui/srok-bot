@@ -136,6 +136,8 @@ const RO = () => S.me && S.me.role==='viewer'; // наблюдатель: тол
 const S = {me:null, stores:[], today:'', store:'', items:[], f:'', tag:'', tags:[], draft:null};
 try{ S.store = localStorage.getItem('srok.store') || '' }catch(e){}
 
+// Фото только что добавленных товаров, пока сервер отправляет их на хранение (пара секунд)
+S.local = {};
 function toast(t){ const el=$('#toast'); el.textContent=t; el.style.display='block'; clearTimeout(toast.t); toast.t=setTimeout(()=>el.style.display='none',2600) }
 async function call(action, body={}){
   const r = await fetch(API + '/api/' + action, {method:'POST', headers:{'content-type':'text/plain'}, body: JSON.stringify({...body, _init: tg ? tg.initData : ''})});
@@ -220,7 +222,7 @@ function drawList(){
   for (const k in c){ const el=$('#n_'+k); if(el) el.textContent=c[k] }
   document.querySelectorAll('.tile').forEach(b=>b.classList.toggle('on', b.dataset.f===S.f));
   const a = tagged.filter(i => !S.f || kind(diff(i.expires_on,S.today))===S.f);
-  $('#list').innerHTML = a.length ? a.map(i => { const d=diff(i.expires_on,S.today); return `<button class="row" onclick="location.hash='item-${esc(i.id)}'">${i.photo_url?`<img class="thumb" data-k="${esc(i.thumb_path||i.photo_path||'')}" data-u="${esc(i.photo_url)}" alt="" decoding="async">`:'<span class="thumb"></span>'}<span class="grow"><b>${esc(i.name||'Без названия')}${i.tag?`<span class="tg">${esc(i.tag)}</span>`:''}</b><span class="sub">${qtyS(i)}до ${fmt(i.expires_on)}${!S.store&&S.stores.length>1?' · '+esc(storeName(i.store_id)):''}</span></span><span class="pill ${kind(d)}">${left(d)}</span></button>` }).join('')
+  $('#list').innerHTML = a.length ? a.map(i => { const d=diff(i.expires_on,S.today); return `<button class="row" onclick="location.hash='item-${esc(i.id)}'">${i.photo_url?`<img class="thumb" data-k="${esc(i.thumb_path||i.photo_path||'')}" data-u="${esc(i.photo_url)}" alt="" decoding="async">`:(S.local[i.id]?`<img class="thumb" src="${S.local[i.id].thumb||S.local[i.id].photo}" alt="">`:'<span class="thumb"></span>')}<span class="grow"><b>${esc(i.name||'Без названия')}${i.tag?`<span class="tg">${esc(i.tag)}</span>`:''}</b><span class="sub">${qtyS(i)}до ${fmt(i.expires_on)}${!S.store&&S.stores.length>1?' · '+esc(storeName(i.store_id)):''}</span></span><span class="pill ${kind(d)}">${left(d)}</span></button>` }).join('')
    : `<div class="empty">${tagged.length||S.items.length?'В этой группе ничего нет.':(RO()?'Товаров пока нет.':'Товаров пока нет. Нажмите «Сфотографировать товар».')}</div>`;
 }
 
@@ -359,8 +361,8 @@ function add(){
     const remind_at = d.rem.map(atISO);
     try{
       if (edit) await call('update', {id:d.id, name:d.name, tag:d.tag||'', qty:String(d.qty).replace(',','.'), unit:d.unit||'шт', expires_on:d.exp, remind_at});
-      else await call('add', {store_id:d.store, name:d.name, tag:d.tag||'', qty:String(d.qty).replace(',','.'), unit:d.unit||'шт', expires_on:d.exp, remind_at, photo:d.photo, photo2:d.photo2, thumb:d.thumb});
-      const id = d.id; S.draft = null; try{tg.HapticFeedback.notificationOccurred('success')}catch(_){}
+      else { const r = await call('add', {store_id:d.store, name:d.name, tag:d.tag||'', qty:String(d.qty).replace(',','.'), unit:d.unit||'шт', expires_on:d.exp, remind_at, photo:d.photo, photo2:d.photo2, thumb:d.thumb}); S.local[r.id] = {thumb:d.thumb, photo:d.photo, photo2:d.photo2} }
+      const id = d.id; S.draft = null; S.fresh = false; try{tg.HapticFeedback.notificationOccurred('success')}catch(_){}
       toast('Сохранено. Напомню ' + remLabel(d.rem[0]));
       location.hash = edit ? 'item-'+id : '';
     }catch(e){ $('#err').textContent = e.message; $('#save').disabled=false; $('#save').textContent='Сохранить' }
@@ -429,6 +431,7 @@ async function item(id, askRemove){
     .concat((i.remind_days||[]).map(k=>({d:addD(i.expires_on,-k), t:pad2(i.remind_hour)+':00', sent: sent.has('d'+k)})))
     .sort((a,b)=>atISO(a)<atISO(b)?-1:1);
   view(`<div class="pad">
+   ${!i.photo_url&&!i.photo2_url&&S.local[i.id]?`<div class="shots">${[S.local[i.id].photo,S.local[i.id].photo2].filter(Boolean).map((u,k)=>`<span class="shot has"><img src="${u}" alt="${k?'Сторона с датой':'Лицевая сторона'}"></span>`).join('')}</div>`:''}
    ${i.photo_url||i.photo2_url?`<div class="shots">${[[i.photo_url,i.photo_path],[i.photo2_url,i.photo2_path]].filter(x=>x[0]).map(([u,pk],k)=>`<a class="shot has" href="${esc(u)}" target="_blank" rel="noopener"><img data-k="${esc(pk||'')}" data-u="${esc(u)}" alt="${k?'Сторона с датой':'Лицевая сторона'}"></a>`).join('')}</div>`:''}
    <div><h2>${esc(i.name||'Без названия')}${i.tag?`<span class="tg">${esc(i.tag)}</span>`:''}</h2><div class="sub">${qtyS(i)}${esc(storeName(i.store_id))}${pn[i.created_by]?' · добавил '+esc(pn[i.created_by]):''}</div></div>
    <div class="left ${d<0?'exp':''}"><div style="display:grid"><span style="font-size:14px">${d<0?'Просрочено':'Осталось'}</span><b class="big" style="font-size:36px">${d<0?-d+' дн.':d===0?'сегодня':d+' дн.'}</b></div><div style="display:grid;text-align:right"><span style="font-size:13px">годен до</span><b>${fmt(i.expires_on)}</b></div></div>
