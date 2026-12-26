@@ -172,21 +172,24 @@ async function boot(){
   try{
     const r = await call('me', {store_id: S.store});
     try { localStorage.setItem(BOOT_KEY, JSON.stringify({...r, store_id: S.store||''})) } catch(e) {}
-    const h = location.hash.slice(1);
+    const h = hashNow();
     // Если человек уже начал вводить товар — не перерисовываем форму, только обновляем данные
     if (shown && (h==='add' || h==='edit' || !$('#sheet').hidden)) { S.me = r.me; S.stores = r.stores; S.today = r.today; S.bot = r.bot; return }
     applyMe(r); route();
   }catch(e){ if (!shown) view(`<div class="pad"><h2>Сроки годности</h2><p class="err">${esc(e.message)}</p></div>`); else toast(e.message) }
 }
+// Telegram может дописать к адресу свои данные (…#item-ID&tgWebAppData=…) — берём только наш маршрут
+function hashNow(){ let h = location.hash.slice(1); try { h = decodeURIComponent(h) } catch(e) {} return h.split(/[&?]/)[0] }
+try { const h0 = location.hash.slice(1); if (h0 && /[&?]/.test(h0)) history.replaceState(null, '', location.pathname + location.search + '#' + hashNow()) } catch(e) {}
 window.addEventListener('hashchange', route);
 function route(){
-  const h = location.hash.slice(1);
+  const h = hashNow();
   back(!!h);
   if (!S.stores.length && S.me.role==='owner' && h!=='stores') return stores(true);
   if (RO() && (h==='add'||h==='edit'||h==='stores')) return home();
   if (h==='add') { if (S.draft && S.draft.id) S.draft = null; return add(); }
   if (h==='edit') return S.draft ? add() : home();
-  if (h.startsWith('item-')) { const x = h.slice(5); return x.endsWith('-rm') && !RO() ? item(x.slice(0,-3), true) : item(x.replace(/-rm$/,'')); }
+  if (h.startsWith('item-')) { const m = h.match(/^item-([0-9a-f-]{36})(-rm)?/i); if (!m) return home(); return m[2] && !RO() ? item(m[1], true) : item(m[1]); }
   if (h==='journal') return journal(7);
   if (h==='staff') return staff();
   if (h==='stores') return stores();
@@ -231,7 +234,7 @@ const WD = ['Пн','Вт','Ср','Чт','Пт','Сб','Вс'];
 const MN = ['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
 const pad2 = n => String(n).padStart(2,'0');
 function sheet(html){ const el=$('#sheet'); el.innerHTML=`<div class="sh-bg"></div><div class="sh">${html}</div>`; el.hidden=false; document.documentElement.classList.add('lock'); el.querySelector('.sh-bg').onclick=closeSheet; try{tg.BackButton.show()}catch(_){} }
-function closeSheet(){ const el=$('#sheet'); el.hidden=true; el.innerHTML=''; document.documentElement.classList.remove('lock'); back(!!location.hash.slice(1)) }
+function closeSheet(){ const el=$('#sheet'); el.hidden=true; el.innerHTML=''; document.documentElement.classList.remove('lock'); back(!!hashNow()) }
 function calendar(box, sel, min, max, pick){
   let ym = (sel || S.today).slice(0,7);
   const draw = () => {
