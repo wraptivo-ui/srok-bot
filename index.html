@@ -181,6 +181,8 @@ async function boot(){
 // Telegram может дописать к адресу свои данные (…#item-ID&tgWebAppData=…) — берём только наш маршрут
 function hashNow(){ let h = location.hash.slice(1); try { h = decodeURIComponent(h) } catch(e) {} return h.split(/[&?]/)[0] }
 try { const h0 = location.hash.slice(1); if (h0 && /[&?]/.test(h0)) history.replaceState(null, '', location.pathname + location.search + '#' + hashNow()) } catch(e) {}
+// Чат поддержки — переписка с руководителем в самом боте
+function supportChat(){ const u = 'https://t.me/' + (S.bot || 'Bbdthemart_bot') + '?start=support'; try { tg.openTelegramLink(u) } catch(e) { location.href = u } }
 window.addEventListener('hashchange', route);
 function route(){
   const h = hashNow();
@@ -203,7 +205,7 @@ async function home(){
   const curStore = (S.stores.find(x=>x.id===S.store)||{}).name || (S.stores.length>1?'Все филиалы':(S.stores[0]||{}).name||'');
   view(`<div class="band"><div style="display:flex;justify-content:space-between;align-items:center"><div style="display:grid;min-width:0;flex:1;margin-right:12px"><span style="font-size:13px">Филиал</span><label class="stpick"><span id="stn">${esc(curStore)}</span>${S.stores.length>1?'<b style="font-size:16px">▾</b>':''}<select id="st" aria-label="Филиал">${opts}</select></label></div><span style="font-size:13px">${fmt(S.today)}</span></div>
   <div class="tiles"><button class="tile" data-f="exp"><b style="color:var(--red)" id="n_exp">–</b><span>Просрочено</span></button><button class="tile" data-f="d0"><b style="color:#b85500" id="n_d0">–</b><span>Сегодня</span></button><button class="tile" data-f="d3"><b style="color:var(--amb)" id="n_d3">–</b><span>1–3 дня</span></button><button class="tile" data-f="ok"><b id="n_ok">–</b><span>Позже</span></button></div></div>
-  <div class="nav"><button onclick="location.hash='journal'">Журнал</button>${lead?'<button onclick="location.hash=\'staff\'">Сотрудники</button>':''}${lead&&!RO()?'<button onclick="location.hash=\'stores\'">Настройки</button>':''}</div>${RO()?'<div class="info" style="margin:10px 14px 0">👁 Режим наблюдателя: можно смотреть всё, но ничего менять нельзя.</div>':''}
+  <div class="nav"><button onclick="location.hash='journal'">Журнал</button><button onclick="supportChat()">💬 Поддержка</button>${lead?'<button onclick="location.hash=\'staff\'">Сотрудники</button>':''}${lead&&!RO()?'<button onclick="location.hash=\'stores\'">Настройки</button>':''}</div>${RO()?'<div class="info" style="margin:10px 14px 0">👁 Режим наблюдателя: можно смотреть всё, но ничего менять нельзя.</div>':''}
   ${tagsOf(S.store).length?`<div class="tagbar" id="tb"><button class="chip${S.tag?'':' on'}" data-tag="">Все</button>${tagsOf(S.store).map(t=>`<button class="chip${S.tag===t?' on':''}" data-tag="${esc(t)}">${esc(t)}</button>`).join('')}</div>`:''}
   <div class="pad" id="list"><div class="empty">Загрузка…</div></div>
   ${RO()?'':`<div class="bar"><button class="pri" onclick="location.hash='add'">+ Сфотографировать товар</button></div>`}`);
